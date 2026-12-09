@@ -72,6 +72,38 @@ describe("AdminDashboardTabs", () => {
     expect(screen.getByText("First Chore")).toBeInTheDocument();
   });
 
+  it("wraps arrow navigation and keeps only the selected tab in the tab order", async () => {
+    const user = userEvent.setup();
+    renderTabs();
+    const tabs = screen.getAllByRole("tab");
+    const children = screen.getByRole("tab", { name: "👧 Children" });
+    const tasks = screen.getByRole("tab", { name: "⚙️ Tasks & Routines" });
+    const achievements = screen.getByRole("tab", { name: "🏆 Achievements" });
+    const tabStops = () => tabs.filter((tab) => tab.tabIndex === 0);
+
+    await user.tab();
+    expect(children).toHaveFocus();
+    expect(tabStops()).toEqual([children]);
+
+    await user.keyboard("{ArrowLeft}");
+    expect(achievements).toHaveFocus();
+    expect(achievements).toHaveAttribute("aria-selected", "true");
+    expect(tabStops()).toEqual([achievements]);
+    expect(screen.getByTestId("panel-achievements")).toBeVisible();
+
+    await user.keyboard("{ArrowRight}");
+    expect(children).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(tasks).toHaveFocus();
+    expect(tabStops()).toEqual([tasks]);
+    expect(screen.getByTestId("panel-tasks")).toBeVisible();
+
+    await user.tab();
+    expect(tabs).not.toContain(document.activeElement);
+    await user.tab({ shift: true });
+    expect(tasks).toHaveFocus();
+  });
+
   it("preserves in-progress form state in a tab after switching away and back", async () => {
     renderTabs();
 
