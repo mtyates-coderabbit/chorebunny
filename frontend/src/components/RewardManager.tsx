@@ -61,6 +61,7 @@ export function RewardManager() {
   const [importUrl, setImportUrl] = useState("");
   const [importedImageUrl, setImportedImageUrl] = useState<string | null>(null);
   const [editing, setEditing] = useState<EditState | null>(null);
+  const [waitingForImport, setWaitingForImport] = useState(false);
   const draftRevision = useRef(0);
   const lastRewardEdit = useRef(0);
   const appliedImports = useRef(0);
@@ -96,6 +97,7 @@ export function RewardManager() {
 
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
+    if (create.isPending || waitingForImport) return;
     resetErrors();
     if (!form.name.trim()) return;
     const submittedRevision = draftRevision.current;
@@ -124,8 +126,15 @@ export function RewardManager() {
             if (draftRevision.current !== Math.max(submittedRevision, attempt.revision)) return;
             clearDraft();
           };
-          if (attempt.pending) attempt.afterSettled = clearUnlessReplaced;
-          else clearUnlessReplaced();
+          if (attempt.pending) {
+            setWaitingForImport(true);
+            attempt.afterSettled = () => {
+              clearUnlessReplaced();
+              setWaitingForImport(false);
+            };
+          } else {
+            clearUnlessReplaced();
+          }
         },
       }
     );
@@ -211,7 +220,7 @@ export function RewardManager() {
         />
         <button
           type="submit"
-          disabled={create.isPending}
+          disabled={create.isPending || waitingForImport}
           className="bg-orange-500 text-white font-bold text-sm rounded-xl px-4 py-2 disabled:opacity-50"
         >
           Add reward

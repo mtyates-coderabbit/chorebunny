@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +24,7 @@ async function renderManager() {
   await screen.findByText("Ice cream");
   await userEvent.type(screen.getByPlaceholderText("Reward name"), "Screen time");
   await userEvent.type(screen.getByPlaceholderText("Carrot cost"), "20");
+  return client;
 }
 
 async function failCreate() {
@@ -194,6 +195,7 @@ describe("RewardManager Amazon import", () => {
     vi.mocked(api.importReward).mockResolvedValue(result);
     await userEvent.type(screen.getByLabelText("Amazon product link"), "https://www.amazon.com/dp/B000TEST");
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    return client;
   }
 
   it("disables the Import button until a link is entered", async () => {
@@ -231,13 +233,14 @@ describe("RewardManager Amazon import", () => {
   );
 
   it.each(["import", "save"])("preserves a newer import when %s finishes first", async (first) => {
-    await renderManager();
+    const client = await renderManager();
     const save = deferred<Reward>();
     const importRequest = deferred<RewardImportResult>();
     vi.mocked(api.createReward).mockReturnValue(save.promise);
     vi.mocked(api.importReward).mockReturnValue(importRequest.promise);
 
-    await userEvent.click(screen.getByRole("button", { name: "Add reward" }));
+    const add = screen.getByRole("button", { name: "Add reward" });
+    await userEvent.click(add);
     const link = screen.getByLabelText("Amazon product link");
     await userEvent.type(link, "https://www.amazon.com/dp/B000TEST");
     await userEvent.click(screen.getByRole("button", { name: "Import" }));
@@ -249,15 +252,21 @@ describe("RewardManager Amazon import", () => {
     };
     const finishSave = async () => {
       await act(async () => save.resolve(reward));
-      await waitFor(() => expect(screen.getByRole("button", { name: "Add reward" })).toBeEnabled());
+      await waitFor(() => expect(client.isMutating()).toBe(first === "save" ? 1 : 0));
     };
     if (first === "import") {
       await finishImport();
       await finishSave();
     } else {
       await finishSave();
+      expect(add).toBeDisabled();
+      await userEvent.click(add);
+      if (!(add instanceof HTMLButtonElement) || !add.form) throw new Error("Expected a submit button in the reward form");
+      fireEvent.submit(add.form);
+      expect(api.createReward).toHaveBeenCalledTimes(1);
       await finishImport();
     }
+    await waitFor(() => expect(add).toBeEnabled());
     expect(link).toHaveValue("https://www.amazon.com/dp/B000TEST");
     expect(screen.getByLabelText("New reward name")).toHaveValue("Lego Set");
     expect(screen.getByLabelText("New reward carrot cost")).toHaveValue(300);
@@ -270,7 +279,7 @@ describe("RewardManager Amazon import", () => {
     { first: "import", edit: true },
     { first: "save", edit: true },
   ])("settles a failed import without keeping saved fields or losing edits ($first first, edit: $edit)", async ({ first, edit }) => {
-    await renderAndImport();
+    const client = await renderAndImport();
     const name = await screen.findByDisplayValue("Lego Set");
     const cost = screen.getByLabelText("New reward carrot cost");
     const link = screen.getByLabelText("Amazon product link");
@@ -290,7 +299,7 @@ describe("RewardManager Amazon import", () => {
     };
     const finishSave = async () => {
       await act(async () => save.resolve(reward));
-      await waitFor(() => expect(add).toBeEnabled());
+      await waitFor(() => expect(client.isMutating()).toBe(first === "save" ? 1 : 0));
     };
     if (first === "import") {
       if (edit) await userEvent.type(name, " Deluxe");
@@ -298,10 +307,12 @@ describe("RewardManager Amazon import", () => {
       await finishSave();
     } else {
       await finishSave();
+      expect(add).toBeDisabled();
       if (edit) await userEvent.type(name, " Deluxe");
       await failImport();
     }
 
+    await waitFor(() => expect(add).toBeEnabled());
     expect(name).toHaveValue(edit ? "Lego Set Deluxe" : "");
     expect(cost).toHaveValue(edit ? 300 : null);
     expect(link).toHaveValue(edit ? "https://www.amazon.com/dp/B000TEST2" : "");
