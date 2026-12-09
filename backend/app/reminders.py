@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from urllib.parse import urlsplit
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -59,10 +60,16 @@ def send_reminder_push(routine: str) -> None:
                     timeout=10,
                     requests_session=session,
                     vapid_private_key=settings.vapid_private_key,
-                    vapid_claims={"sub": "mailto:admin@chorebunny.app"},
+                    vapid_claims={
+                        "sub": "mailto:admin@chorebunny.app",
+                        "aud": f"https://{urlsplit(subscription.endpoint).hostname}",
+                    },
                 )
-        except (WebPushException, RequestException, ValueError):
-            logger.exception("Failed to send %s reminder push to endpoint %s", routine, subscription.endpoint)
+        except (WebPushException, RequestException, ValueError) as exc:
+            logger.warning(
+                "Failed to send %s reminder push to subscription %s (%s)",
+                routine, subscription.id, type(exc).__name__,
+            )
 
 
 def get_scheduled_job(routine: str):

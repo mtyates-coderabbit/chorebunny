@@ -1,15 +1,15 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { fetchSettings, updateSettings } from "@/lib/api";
-import type { SettingsUpdate } from "@/lib/types";
+import type { Settings, SettingsUpdate } from "@/lib/types";
 
-const queues = new WeakMap<QueryClient, { tail: Promise<unknown>; latest: number }>();
+const queues = new WeakMap<QueryClient, { tail: Promise<unknown>; latest: number; confirmed?: Settings }>();
 
 /** Fetch current application settings. */
 export function useSettings() {
   return useQuery({ queryKey: ["settings"], queryFn: fetchSettings });
 }
 
-/** Serialize settings writes and publish only the latest submitted response. */
+/** Serialize settings writes and publish the last successful response when the queue settles. */
 export function useSettingsMutation() {
   const qc = useQueryClient();
   return useMutation({
@@ -24,14 +24,31 @@ export function useSettingsMutation() {
       const current = queue;
       const id = ++current.latest;
       void qc.cancelQueries({ queryKey: ["settings"] });
-      const request = current.tail.catch(() => undefined).then(async () => {
-        const settings = await updateSettings(data);
-        await qc.cancelQueries({ queryKey: ["settings"] });
-        if (id === current.latest) qc.setQueryData(["settings"], settings);
-        return settings;
+      const request = current.tail.then(async () => {
+        try {
+          const settings = await updateSettings(data);
+          current.confirmed = settings;
+          return settings;
+        } finally {
+          if (id === current.latest && current.confirmed) {
+            await qc.cancelQueries({ queryKey: ["settings"] });
+          }
+          if (id === current.latest) {
+            if (current.confirmed) qc.setQueryData(["settings"], current.confirmed);
+            queues.delete(qc);
+          }
+        }
       });
       current.tail = request.catch(() => undefined);
-      return request;
+      return request.then(async (settings) => {
+        // Keep successful drafts visible until the confirmed settings reach the cache.
+        let tail: Promise<unknown>;
+        do {
+          tail = current.tail;
+          await tail;
+        } while (tail !== current.tail);
+        return settings;
+      });
     },
   });
 }

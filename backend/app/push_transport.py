@@ -39,19 +39,24 @@ class _PublicHTTPSConnection(HTTPSConnection):
                 for address in addresses
             ):
                 raise ValueError("Push endpoint resolved to a non-public address")
-            family, socktype, proto, _, sockaddr = addresses[0]
-            sock = socket.socket(family, socktype, proto)
-            try:
-                sock.settimeout(self.timeout)
-                for option in self.socket_options or []:
-                    sock.setsockopt(*option)
-                sock.connect(sockaddr)
-                return sock
-            except BaseException:
-                sock.close()
-                raise
+            last_error = None
+            for family, socktype, proto, _, sockaddr in addresses:
+                try:
+                    sock = socket.socket(family, socktype, proto)
+                    try:
+                        sock.settimeout(self.timeout)
+                        for option in self.socket_options or []:
+                            sock.setsockopt(*option)
+                        sock.connect(sockaddr)
+                        return sock
+                    except BaseException:
+                        sock.close()
+                        raise
+                except OSError as exc:
+                    last_error = exc
         except (OSError, ValueError) as exc:
             raise NewConnectionError(self, "Cannot connect to public push endpoint") from exc
+        raise NewConnectionError(self, "Cannot connect to public push endpoint") from last_error
 
 
 class _PublicHTTPSPool(HTTPSConnectionPool):

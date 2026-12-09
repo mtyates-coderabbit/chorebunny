@@ -100,7 +100,7 @@ class TestSendReminderPush:
         crud.upsert_push_subscription(
             db,
             schemas.PushSubscriptionCreate(
-                endpoint="https://fcm.googleapis.com/a",
+                endpoint="https://fcm.googleapis.com:443/a",
                 keys=schemas.PushSubscriptionKeys(p256dh=KEY, auth=AUTH),
             ),
         )
@@ -116,25 +116,29 @@ class TestSendReminderPush:
 
         assert len(calls) == 2
         endpoints = {call["subscription_info"]["endpoint"] for call in calls}
-        assert endpoints == {"https://fcm.googleapis.com/a", "https://fcm.googleapis.com/b"}
+        assert endpoints == {"https://fcm.googleapis.com:443/a", "https://fcm.googleapis.com/b"}
         for call in calls:
             assert call["vapid_private_key"] == "test-private-key"
             payload = json.loads(call["data"])
             assert payload["routine"] == "evening"
             assert "evening" in payload["body"]
-        a_call = next(c for c in calls if c["subscription_info"]["endpoint"] == "https://fcm.googleapis.com/a")
+        a_call = next(c for c in calls if c["subscription_info"]["endpoint"] == "https://fcm.googleapis.com:443/a")
+        assert a_call["vapid_claims"]["aud"] == "https://fcm.googleapis.com"
         assert a_call["subscription_info"]["keys"] == {"p256dh": KEY, "auth": AUTH}
 
-    def test_a_failed_send_does_not_stop_the_others(self, client, db, vapid_configured, monkeypatch):
+    def test_a_failed_send_does_not_stop_the_others(self, client, db, vapid_configured, monkeypatch, caplog):
         from pywebpush import WebPushException
 
         calls = []
 
         def fake_webpush(**kwargs):
-            if kwargs["subscription_info"]["endpoint"].endswith("/fails"):
-                raise WebPushException("boom")
-            calls.append(kwargs)
+            endpoint = kwargs["subscription_info"]["endpoint"]
+            calls.append(endpoint)
+            if len(calls) == 1:
+                raise WebPushException(f"private failure for {endpoint}")
 
+        # Alembic migration tests may have disabled this logger.
+        monkeypatch.setattr(reminders.logger, "disabled", False)
         monkeypatch.setattr(reminders, "webpush", fake_webpush)
         crud.upsert_push_subscription(
             db,
@@ -153,8 +157,13 @@ class TestSendReminderPush:
 
         reminders.send_reminder_push("morning")
 
-        assert len(calls) == 1
-        assert calls[0]["subscription_info"]["endpoint"] == "https://fcm.googleapis.com/ok"
+        assert sorted(calls) == ["https://fcm.googleapis.com/fails", "https://fcm.googleapis.com/ok"]
+        failed = next(s for s in crud.get_push_subscriptions(db) if s.endpoint == calls[0])
+        [record] = [record for record in caplog.records if record.name == reminders.__name__]
+        assert f"subscription {failed.id} (WebPushException)" in record.getMessage()
+        assert calls[0] not in caplog.text
+        assert "private failure" not in caplog.text
+        assert record.exc_info is None
 
 
 @pytest.mark.parametrize("error", [Timeout("timeout"), ConnectionError("reset"), ValueError("bad encoding")])
@@ -169,12 +178,12 @@ def test_transport_errors_do_not_retry_or_stop_later_sends(client, db, vapid_con
         calls.append(kwargs["subscription_info"]["endpoint"])
         assert kwargs["timeout"] == 10
         assert kwargs["requests_session"].trust_env is False
-        if calls[-1].endswith("/bad"):
+        if len(calls) == 2:
             raise error
 
     monkeypatch.setattr(reminders, "webpush", send)
     reminders.send_reminder_push("morning")
-    assert [url.rsplit("/", 1)[1] for url in calls] == ["first", "bad", "last"]
+    assert sorted(url.rsplit("/", 1)[1] for url in calls) == ["bad", "first", "last"]
 
 
 def test_malformed_legacy_subscription_is_skipped(client, db, vapid_configured, monkeypatch):
@@ -193,7 +202,7 @@ def test_malformed_legacy_subscription_is_skipped(client, db, vapid_configured, 
 
 def test_settings_commit_and_reschedule_are_serialized(tmp_path, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
+    from threading import Event, Lock
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
     from app.database import Base
@@ -203,16 +212,18 @@ def test_settings_commit_and_reschedule_are_serialized(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     scheduling = Event()
     release = Event()
-    second_started = Event()
-    second_committed = Event()
+    contended = Event()
     scheduled = []
-    original = crud.update_settings
+    lock = Lock()
 
-    def update(db, data):
-        result = original(db, data)
-        if data.morning_reminder_time == "08:00":
-            second_committed.set()
-        return result
+    class ObservedLock:
+        def __enter__(self):
+            if not lock.acquire(blocking=False):
+                contended.set()
+                assert lock.acquire(timeout=5)
+
+        def __exit__(self, *exc):
+            lock.release()
 
     def schedule(routine, value):
         if value == "07:00":
@@ -222,20 +233,17 @@ def test_settings_commit_and_reschedule_are_serialized(tmp_path, monkeypatch):
 
     def request(value):
         with Session(engine) as session:
-            if value == "08:00":
-                second_started.set()
             router.update_settings(schemas.SettingsUpdate(morning_reminder_time=value), session)
 
-    monkeypatch.setattr(crud, "update_settings", update)
+    monkeypatch.setattr(router, "_settings_lock", ObservedLock())
     monkeypatch.setattr(router, "reschedule_reminder", schedule)
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
             first = pool.submit(request, "07:00")
             assert scheduling.wait(timeout=5)
             second = pool.submit(request, "08:00")
-            assert second_started.wait(timeout=5)
             try:
-                assert not second_committed.wait(timeout=0.1)
+                assert contended.wait(timeout=5)
             finally:
                 release.set()
             first.result(timeout=5)

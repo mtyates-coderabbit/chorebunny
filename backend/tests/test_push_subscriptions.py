@@ -138,3 +138,22 @@ def test_concurrent_registration_updates_one_complete_subscription(tmp_path):
             assert stored.auth == AUTH
     finally:
         engine.dispose()
+
+
+def test_registration_returns_its_snapshot_after_an_unsubscribe(db, monkeypatch):
+    child = crud.create_child(db, schemas.ChildCreate(name="Alice"))
+    data = schemas.PushSubscriptionCreate.model_validate(_subscription(child_id=child.id))
+    existing = crud.upsert_push_subscription(db, data)
+    commit = db.commit
+
+    def commit_and_unsubscribe():
+        commit()
+        with type(db)(bind=db.get_bind()) as other:
+            assert crud.delete_push_subscription(other, data.endpoint)
+
+    monkeypatch.setattr(db, "commit", commit_and_unsubscribe)
+    returned = crud.upsert_push_subscription(db, data.model_copy(update={"child_id": None}))
+
+    assert returned.id == existing.id
+    assert returned.child_id is None
+    assert crud.get_push_subscriptions(db) == []

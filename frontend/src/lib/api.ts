@@ -168,9 +168,15 @@ export function fetchSettings(): Promise<Settings> {
   return req("/api/settings");
 }
 
+const SETTINGS_WRITE_TIMEOUT_MS = 10_000;
+
 /** Update one or more settings; omitted fields are unchanged, and an explicit null clears a clearable field (e.g. a reminder time). */
 export function updateSettings(data: SettingsUpdate): Promise<Settings> {
-  return req("/api/settings", { method: "PUT", body: JSON.stringify(data) });
+  return req("/api/settings", {
+    method: "PUT",
+    body: JSON.stringify(data),
+    signal: AbortSignal.timeout(SETTINGS_WRITE_TIMEOUT_MS),
+  });
 }
 
 /** Return current and longest completion streaks, optionally scoped to a routine and/or child. */

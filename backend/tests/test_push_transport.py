@@ -19,13 +19,22 @@ def test_private_dns_never_opens_a_socket(monkeypatch, ip):
 
 
 def test_connect_uses_checked_ip_without_second_dns_lookup(monkeypatch):
-    resolve = Mock(return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))])
+    first_address = ("8.8.8.8", 443)
+    second_address = ("1.1.1.1", 443)
+    resolve = Mock(return_value=[
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", address)
+        for address in (first_address, second_address)
+    ])
     monkeypatch.setattr(socket, "getaddrinfo", resolve)
-    sock = Mock()
-    monkeypatch.setattr(socket, "socket", Mock(return_value=sock))
+    first, second = Mock(), Mock()
+    first.connect.side_effect = OSError("unreachable")
+    monkeypatch.setattr(socket, "socket", Mock(side_effect=[first, second]))
     connection = _PublicHTTPSConnection("fcm.googleapis.com", timeout=10)
-    assert connection._new_conn() is sock
-    sock.connect.assert_called_once_with(("8.8.8.8", 443))
+    assert connection._new_conn() is second
+    first.connect.assert_called_once_with(first_address)
+    first.close.assert_called_once()
+    second.connect.assert_called_once_with(second_address)
+    second.close.assert_not_called()
     resolve.assert_called_once()
     assert connection.host == "fcm.googleapis.com"
 

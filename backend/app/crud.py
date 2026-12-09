@@ -309,22 +309,22 @@ def complete_goal(db: Session, goal_id: int) -> schemas.Goal | None:
     return _goal_with_progress(db, goal, rate)
 
 
-def upsert_push_subscription(db: Session, data: schemas.PushSubscriptionCreate) -> models.PushSubscription:
+def upsert_push_subscription(db: Session, data: schemas.PushSubscriptionCreate) -> schemas.PushSubscription:
     """Insert a push subscription, or update its keys and child if the endpoint is already stored."""
     statement = insert(models.PushSubscription).values(
         endpoint=data.endpoint, p256dh=data.keys.p256dh,
         auth=data.keys.auth, child_id=data.child_id,
     )
-    db.execute(statement.on_conflict_do_update(
+    upsert = statement.on_conflict_do_update(
         index_elements=[models.PushSubscription.endpoint],
         set_={key: getattr(statement.excluded, key) for key in ("p256dh", "auth", "child_id")},
-    ))
-    db.commit()
-    return db.scalar(
-        select(models.PushSubscription)
-        .where(models.PushSubscription.endpoint == data.endpoint)
-        .execution_options(populate_existing=True)
+    ).returning(
+        models.PushSubscription.id, models.PushSubscription.endpoint,
+        models.PushSubscription.child_id, models.PushSubscription.created_at,
     )
+    snapshot = schemas.PushSubscription.model_validate(db.execute(upsert).mappings().one())
+    db.commit()
+    return snapshot
 
 
 def delete_push_subscription(db: Session, endpoint: str) -> bool:

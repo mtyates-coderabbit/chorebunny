@@ -19,7 +19,7 @@ const baseSettings: Settings = {
   evening_reminder_time: null,
 };
 
-async function renderSettings(initial: Settings = baseSettings) {
+async function renderSettings() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><ReminderSettings /></QueryClientProvider>);
   await screen.findByLabelText("Morning routine reminder");
@@ -94,9 +94,14 @@ it("withholds controls on a failed initial load and retries", async () => {
 });
 
 it.each(["Morning", "Evening"])("retries a failed %s clear and keeps the successful clear empty", async (routine) => {
-  vi.mocked(api.fetchSettings).mockResolvedValue({ ...baseSettings, morning_reminder_time: "07:00", evening_reminder_time: "19:00" });
-  vi.mocked(api.updateSettings).mockRejectedValueOnce(new Error("offline"));
-  await renderSettings();
+  let stored: Settings = { ...baseSettings, morning_reminder_time: "07:00", evening_reminder_time: "19:00" };
+  const field = routine === "Morning" ? "morning_reminder_time" : "evening_reminder_time";
+  const expected = { ...stored, [field]: null };
+  vi.mocked(api.fetchSettings).mockImplementation(async () => stored);
+  vi.mocked(api.updateSettings)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockImplementation(async data => (stored = { ...stored, ...data }));
+  const client = await renderSettings();
   const input = screen.getByLabelText(`${routine} routine reminder`);
   const buttons = screen.getAllByRole("button", { name: "Clear" });
   await userEvent.click(buttons[routine === "Morning" ? 0 : 1]);
@@ -106,6 +111,8 @@ it.each(["Morning", "Evening"])("retries a failed %s clear and keeps the success
   await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   expect(input).toHaveValue("");
   expect(api.updateSettings).toHaveBeenCalledTimes(2);
+  expect(api.updateSettings).toHaveBeenNthCalledWith(2, { [field]: null });
+  await waitFor(() => expect(client.getQueryData(["settings"])).toEqual(expected));
 });
 
 it("serializes edits, preserves the latest draft and cancels stale reads", async () => {
@@ -130,4 +137,63 @@ it("serializes edits, preserves the latest draft and cancels stale reads", async
   await act(async () => finishRead(baseSettings));
   await waitFor(() => expect(client.getQueryData<Settings>(["settings"])?.morning_reminder_time).toBe("08:00"));
   expect(input).toHaveValue("08:00");
+});
+
+it("publishes the last successful write when the final queued write fails", async () => {
+  let finishFirst!: (value: Settings) => void;
+  vi.mocked(api.updateSettings)
+    .mockImplementationOnce(() => new Promise(resolve => { finishFirst = resolve; }))
+    .mockRejectedValueOnce(new Error("offline"));
+  const client = await renderSettings();
+  const morning = screen.getByLabelText("Morning routine reminder");
+  const evening = screen.getByLabelText("Evening routine reminder");
+  fireEvent.change(morning, { target: { value: "07:00" } });
+  await waitFor(() => expect(api.updateSettings).toHaveBeenCalledTimes(1));
+  fireEvent.change(evening, { target: { value: "19:00" } });
+
+  const saved = { ...baseSettings, morning_reminder_time: "07:00" };
+  await act(async () => finishFirst(saved));
+  await screen.findByRole("button", { name: "Retry save" });
+  expect(client.getQueryData(["settings"])).toEqual(saved);
+  expect(evening).toHaveValue("19:00");
+
+  vi.mocked(api.fetchSettings).mockRejectedValueOnce(new Error("refresh failed"));
+  await act(() => client.refetchQueries({ queryKey: ["settings"] }));
+  expect(screen.getByRole("button", { name: "Retry save" })).toBeVisible();
+
+  vi.mocked(api.fetchSettings).mockResolvedValueOnce({ ...saved, morning_reminder_time: "08:00" });
+  await act(() => client.refetchQueries({ queryKey: ["settings"] }));
+  await waitFor(() => expect(morning).toHaveValue("08:00"));
+  expect(evening).toHaveValue("19:00");
+});
+
+it("times out the settings PUT and advances the queue", async () => {
+  const { updateSettings } = await vi.importActual<typeof api>("@/lib/api");
+  vi.mocked(api.updateSettings).mockImplementation(updateSettings);
+  const controller = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(controller.signal);
+  const fetch = vi.fn<typeof globalThis.fetch>()
+    .mockImplementationOnce(async (_url, init) => new Promise((_resolve, reject) => {
+      const signal = init?.signal;
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }))
+    .mockResolvedValueOnce(Response.json({ ...baseSettings, evening_reminder_time: "19:00" }));
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const client = await renderSettings();
+    const morning = screen.getByLabelText("Morning routine reminder");
+    fireEvent.change(morning, { target: { value: "07:00" } });
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByLabelText("Evening routine reminder"), { target: { value: "19:00" } });
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    await act(async () => controller.abort(new DOMException("Timed out", "TimeoutError")));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server may already have applied the change.");
+    await waitFor(() => expect(client.getQueryData<Settings>(["settings"])?.evening_reminder_time).toBe("19:00"));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(morning).toHaveValue("07:00");
+  } finally {
+    timeout.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

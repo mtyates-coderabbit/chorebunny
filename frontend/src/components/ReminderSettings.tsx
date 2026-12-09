@@ -1,48 +1,46 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useIsMutating } from "@tanstack/react-query";
+import { useState } from "react";
 import { useSettings, useSettingsMutation } from "@/hooks/useSettings";
 
 type ReminderField = "morning_reminder_time" | "evening_reminder_time";
 
+type Draft = { value: string; status: "pending" | "failed" | "timedOut" };
+
 /** Parent admin section for setting (or clearing) the daily push-reminder time for each routine. */
 export function ReminderSettings() {
-  const { data: settings, isPending, isError, refetch } = useSettings();
-  const pendingWrites = useIsMutating({ mutationKey: ["settings"] });
-  const failed = useRef<Partial<Record<ReminderField, string>>>({});
-  const versions = useRef({ morning_reminder_time: 0, evening_reminder_time: 0 });
-  const [hasFailures, setHasFailures] = useState(false);
+  const { data: settings, isPending, refetch } = useSettings();
+  const [drafts, setDrafts] = useState<Partial<Record<ReminderField, Draft>>>({});
   const update = useSettingsMutation();
 
-  const [morning, setMorning] = useState("");
-  const [evening, setEvening] = useState("");
-
-  useEffect(() => {
-    if (settings && pendingWrites === 0 && !hasFailures) {
-      setMorning(settings.morning_reminder_time ?? "");
-      setEvening(settings.evening_reminder_time ?? "");
-    }
-  }, [settings, pendingWrites, hasFailures]);
-
-  if (isPending) return <p role="status">Loading reminder settings…</p>;
-  if (isError || !settings) return (
+  if (!settings && isPending) return <p role="status">Loading reminder settings…</p>;
+  if (!settings) return (
     <div role="alert">
       Couldn&apos;t load reminder settings.
       <button type="button" onClick={() => void refetch()}>Retry</button>
     </div>
   );
 
-  const save = (field: ReminderField, value: string) => {
-    const version = ++versions.current[field];
-    delete failed.current[field];
-    setHasFailures(Object.keys(failed.current).length > 0);
-    update.mutateAsync({ [field]: value || null }).then(() => {
-      if (versions.current[field] === version) delete failed.current[field];
-      setHasFailures(Object.keys(failed.current).length > 0);
-    }).catch(() => {
-      if (versions.current[field] === version) failed.current[field] = value;
-      setHasFailures(Object.keys(failed.current).length > 0);
+  const morning = drafts.morning_reminder_time?.value ?? settings.morning_reminder_time ?? "";
+  const evening = drafts.evening_reminder_time?.value ?? settings.evening_reminder_time ?? "";
+  const failures = Object.entries(drafts).filter(([, draft]) => draft.status !== "pending");
+
+  const save = async (field: ReminderField, value: string) => {
+    const draft: Draft = { value, status: "pending" };
+    setDrafts(current => ({ ...current, [field]: draft }));
+    let failure: Draft["status"] | undefined;
+    try {
+      await update.mutateAsync({ [field]: value || null });
+    } catch (error) {
+      failure = error && typeof error === "object" && "name" in error && error.name === "TimeoutError"
+        ? "timedOut" : "failed";
+    }
+    setDrafts(current => {
+      if (current[field] !== draft) return current;
+      const next = { ...current };
+      if (failure) next[field] = { value, status: failure };
+      else delete next[field];
+      return next;
     });
   };
 
@@ -60,18 +58,12 @@ export function ReminderSettings() {
               type="time"
               className="border border-gray-200 rounded-xl px-3 py-2 text-sm"
               value={morning}
-              onChange={(e) => {
-                setMorning(e.target.value);
-                save("morning_reminder_time", e.target.value);
-              }}
+              onChange={(e) => void save("morning_reminder_time", e.target.value)}
             />
             {morning && (
               <button
                 type="button"
-                onClick={() => {
-                  setMorning("");
-                  save("morning_reminder_time", "");
-                }}
+                onClick={() => void save("morning_reminder_time", "")}
                 className="text-sm text-gray-500 hover:text-gray-700"
               >
                 Clear
@@ -89,18 +81,12 @@ export function ReminderSettings() {
               type="time"
               className="border border-gray-200 rounded-xl px-3 py-2 text-sm"
               value={evening}
-              onChange={(e) => {
-                setEvening(e.target.value);
-                save("evening_reminder_time", e.target.value);
-              }}
+              onChange={(e) => void save("evening_reminder_time", e.target.value)}
             />
             {evening && (
               <button
                 type="button"
-                onClick={() => {
-                  setEvening("");
-                  save("evening_reminder_time", "");
-                }}
+                onClick={() => void save("evening_reminder_time", "")}
                 className="text-sm text-gray-500 hover:text-gray-700"
               >
                 Clear
@@ -108,11 +94,13 @@ export function ReminderSettings() {
             )}
           </div>
         </div>
-        {hasFailures && (
+        {failures.length > 0 && (
           <p role="alert" className="text-sm text-red-500">
-            Couldn&apos;t save that change.
+            {failures.some(([, draft]) => draft.status === "timedOut")
+              ? "Saving timed out. The server may already have applied the change."
+              : "Couldn’t save that change."}
             <button type="button" onClick={() => {
-              for (const [field, value] of Object.entries(failed.current)) save(field as ReminderField, value);
+              for (const [field, draft] of failures) void save(field as ReminderField, draft.value);
             }}>Retry save</button>
           </p>
         )}
