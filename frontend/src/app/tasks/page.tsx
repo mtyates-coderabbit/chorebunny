@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AdminDashboardTabs } from "@/components/AdminDashboardTabs";
 import { ChoreBunnyLogo } from "@/components/ChoreBunnyLogo";
+import { ReminderSettings } from "@/components/ReminderSettings";
 
 /** Render task management with links to routines and metrics. */
 export default function TasksPage() {
@@ -24,6 +25,7 @@ export default function TasksPage() {
         </div>
       </div>
       <AdminDashboardTabs />
+      <ReminderSettings />
     </div>
   );
 }

@@ -1,7 +1,13 @@
+import base64
+import re
+
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from cryptography.hazmat.primitives.asymmetric import ec
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
+
+from app.push_transport import validate_push_endpoint
 
 
 ChildColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
@@ -183,11 +189,18 @@ class StreakSummary(BaseModel):
     last_completion_date: date | None
 
 
+_REMINDER_TIME_PATTERN = r"^([01]\d|2[0-3]):[0-5]\d$"
+
+
 class Settings(BaseModel):
     """Application-wide settings returned from the API."""
 
     morning_cutoff_hour: int = Field(default=12, ge=0, le=23)
     carrots_per_dollar: int = Field(default=15, ge=1)
+    morning_reminder_time: str | None = Field(default=None, pattern=_REMINDER_TIME_PATTERN)
+    evening_reminder_time: str | None = Field(default=None, pattern=_REMINDER_TIME_PATTERN)
+    morning_escalation_minutes: int = Field(default=15, ge=0)
+    evening_escalation_minutes: int = Field(default=15, ge=0)
 
 
 class ChildBalance(BaseModel):
@@ -201,10 +214,24 @@ class ChildBalance(BaseModel):
 
 
 class SettingsUpdate(BaseModel):
-    """Partial settings update; omitted fields are unchanged."""
+    """Partial settings update; omitted fields are unchanged. An explicit null for a reminder time clears it, disabling that reminder."""
 
     morning_cutoff_hour: int | None = Field(default=None, ge=0, le=23)
     carrots_per_dollar: int | None = Field(default=None, ge=1)
+    morning_reminder_time: str | None = Field(default=None, pattern=_REMINDER_TIME_PATTERN)
+    evening_reminder_time: str | None = Field(default=None, pattern=_REMINDER_TIME_PATTERN)
+    morning_escalation_minutes: int | None = Field(default=None, ge=0)
+    evening_escalation_minutes: int | None = Field(default=None, ge=0)
+
+    @field_validator(
+        "morning_cutoff_hour", "carrots_per_dollar", "morning_escalation_minutes", "evening_escalation_minutes"
+    )
+    @classmethod
+    def _reject_explicit_null(cls: type["SettingsUpdate"], v: int | None) -> int:
+        """Reject an explicit null for settings that always have a default; omitted fields are unaffected."""
+        if v is None:
+            raise ValueError("must not be null")
+        return v
 
 
 class RewardCreate(BaseModel):
@@ -294,6 +321,25 @@ class PushSubscriptionKeys(BaseModel):
     p256dh: str = Field(min_length=1)
     auth: str = Field(min_length=1)
 
+    @field_validator("p256dh", "auth")
+    @classmethod
+    def _validate_key(cls, value: str, info: ValidationInfo) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", value):
+            raise ValueError("Expected base64url key")
+        unpadded = value.rstrip("=")
+        raw = base64.b64decode(unpadded + "=" * (-len(unpadded) % 4), altchars=b"-_", validate=True)
+        canonical = base64.urlsafe_b64encode(raw).decode()
+        if value not in (canonical, canonical.rstrip("=")):
+            raise ValueError("Expected canonical base64url key")
+        if info.field_name == "auth":
+            if len(raw) != 16:
+                raise ValueError("Auth secret must be 16 bytes")
+        else:
+            if len(raw) != 65 or raw[0] != 4:
+                raise ValueError("Expected an uncompressed P-256 public key")
+            ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), raw)
+        return value
+
 
 class PushSubscriptionCreate(BaseModel):
     """Payload for registering a Web Push subscription; re-registering the same endpoint updates it."""
@@ -301,6 +347,11 @@ class PushSubscriptionCreate(BaseModel):
     endpoint: str = Field(min_length=1)
     keys: PushSubscriptionKeys
     child_id: int | None = None
+
+    @field_validator("endpoint")
+    @classmethod
+    def _validate_endpoint(cls, value: str) -> str:
+        return validate_push_endpoint(value)
 
 
 class PushSubscriptionDelete(BaseModel):
