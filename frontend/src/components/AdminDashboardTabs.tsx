@@ -1,0 +1,61 @@
+"use client";
+
+import { useState } from "react";
+import { AchievementCatalog } from "@/components/AchievementCatalog";
+import { AchievementHistory } from "@/components/AchievementHistory";
+import { ChildManager } from "@/components/ChildManager";
+import { RedemptionQueue } from "@/components/RedemptionQueue";
+import { RewardManager } from "@/components/RewardManager";
+import { TaskManager } from "@/components/TaskManager";
+
+const TABS = [
+  { id: "children", label: "👧 Children" },
+  { id: "tasks", label: "⚙️ Tasks & Routines" },
+  { id: "rewards", label: "🎁 Rewards" },
+  { id: "achievements", label: "🏆 Achievements" },
+] as const;
+
+type TabId = (typeof TABS)[number]["id"];
+
+/** Switch between the Children, Tasks & Routines, Rewards, and Achievements admin sections, keeping every section mounted so in-progress state survives a tab switch. */
+export function AdminDashboardTabs() {
+  const [activeTab, setActiveTab] = useState<TabId>("children");
+
+  return (
+    <div>
+      <div role="tablist" className="px-6 pt-4 flex gap-2 flex-wrap">
+        {TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`px-4 py-2 rounded-xl text-sm font-semibold border transition-colors ${
+              activeTab === tab.id
+                ? "bg-orange-500 text-white border-orange-500"
+                : "bg-white text-gray-600 border-gray-200 hover:border-orange-300"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div role="tabpanel" aria-label="Children" data-testid="panel-children" hidden={activeTab !== "children"}>
+        <ChildManager />
+      </div>
+      <div role="tabpanel" aria-label="Tasks & Routines" data-testid="panel-tasks" hidden={activeTab !== "tasks"}>
+        <TaskManager />
+      </div>
+      <div role="tabpanel" aria-label="Rewards" data-testid="panel-rewards" hidden={activeTab !== "rewards"}>
+        <RewardManager />
+        <RedemptionQueue />
+      </div>
+      <div role="tabpanel" aria-label="Achievements" data-testid="panel-achievements" hidden={activeTab !== "achievements"}>
+        <AchievementCatalog />
+        <AchievementHistory />
+      </div>
+    </div>
+  );
+}
