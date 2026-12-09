@@ -264,6 +264,51 @@ describe("RewardManager Amazon import", () => {
     expect(screen.getByRole("img", { name: "Imported product" })).toHaveAttribute("src", importResult.image_url);
   });
 
+  it.each([
+    { first: "import", edit: false },
+    { first: "save", edit: false },
+    { first: "import", edit: true },
+    { first: "save", edit: true },
+  ])("settles a failed import without keeping saved fields or losing edits ($first first, edit: $edit)", async ({ first, edit }) => {
+    await renderAndImport();
+    const name = await screen.findByDisplayValue("Lego Set");
+    const cost = screen.getByLabelText("New reward carrot cost");
+    const link = screen.getByLabelText("Amazon product link");
+    const save = deferred<Reward>();
+    const importRequest = deferred<RewardImportResult>();
+    vi.mocked(api.createReward).mockReturnValue(save.promise);
+    vi.mocked(api.importReward).mockReturnValue(importRequest.promise);
+    const add = screen.getByRole("button", { name: "Add reward" });
+    await userEvent.click(add);
+    await userEvent.type(link, "2");
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByRole("button", { name: "Importing…" });
+
+    const failImport = async () => {
+      await act(async () => importRequest.reject(new Error("Failed to fetch")));
+      expect(await screen.findByRole("alert")).toBeVisible();
+    };
+    const finishSave = async () => {
+      await act(async () => save.resolve(reward));
+      await waitFor(() => expect(add).toBeEnabled());
+    };
+    if (first === "import") {
+      if (edit) await userEvent.type(name, " Deluxe");
+      await failImport();
+      await finishSave();
+    } else {
+      await finishSave();
+      if (edit) await userEvent.type(name, " Deluxe");
+      await failImport();
+    }
+
+    expect(name).toHaveValue(edit ? "Lego Set Deluxe" : "");
+    expect(cost).toHaveValue(edit ? 300 : null);
+    expect(link).toHaveValue(edit ? "https://www.amazon.com/dp/B000TEST2" : "");
+    if (edit) expect(screen.getByRole("img", { name: "Imported product" })).toBeVisible();
+    else expect(screen.queryByRole("img", { name: "Imported product" })).not.toBeInTheDocument();
+  });
+
   it("lets the parent edit a pre-filled field before saving", async () => {
     await renderAndImport();
     await screen.findByDisplayValue("Lego Set");

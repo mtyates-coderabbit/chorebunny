@@ -9,6 +9,12 @@ interface EditState {
   carrot_cost: string;
 }
 
+interface ImportAttempt {
+  revision: number;
+  pending: boolean;
+  afterSettled?: () => void;
+}
+
 /** Translate a thrown API error into actionable text; `req()` in api.ts throws `API {status}: {body}` for HTTP failures. */
 function describeError(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
@@ -56,7 +62,9 @@ export function RewardManager() {
   const [importedImageUrl, setImportedImageUrl] = useState<string | null>(null);
   const [editing, setEditing] = useState<EditState | null>(null);
   const draftRevision = useRef(0);
-  const importRevision = useRef(0);
+  const lastRewardEdit = useRef(0);
+  const appliedImports = useRef(0);
+  const latestImport = useRef<ImportAttempt | null>(null);
 
   const resetErrors = () => {
     if (create.isError) create.reset();
@@ -69,14 +77,19 @@ export function RewardManager() {
     e.preventDefault();
     resetErrors();
     if (!importUrl.trim()) return;
-    const revision = draftRevision.current;
-    importRevision.current++;
+    const attempt: ImportAttempt = { revision: draftRevision.current, pending: true };
+    latestImport.current = attempt;
     importReward.mutate(importUrl, {
       onSuccess: (result) => {
-        if (revision !== draftRevision.current) return;
-        importRevision.current++;
+        if (attempt.revision !== draftRevision.current) return;
+        appliedImports.current++;
         setForm({ name: result.name, carrot_cost: String(result.suggested_carrot_cost) });
         setImportedImageUrl(result.image_url);
+      },
+      onSettled: () => {
+        attempt.pending = false;
+        attempt.afterSettled?.();
+        attempt.afterSettled = undefined;
       },
     });
   };
@@ -85,16 +98,34 @@ export function RewardManager() {
     e.preventDefault();
     resetErrors();
     if (!form.name.trim()) return;
-    const revision = importRevision.current;
+    const submittedRevision = draftRevision.current;
+    const submittedImports = appliedImports.current;
+    const previousAttempt = latestImport.current;
+    const importWasPending = previousAttempt?.pending;
     create.mutate(
       { name: form.name, carrot_cost: Number(form.carrot_cost), image_url: importedImageUrl },
       {
         onSuccess: () => {
-          if (revision !== importRevision.current) return;
-          draftRevision.current++;
-          setForm({ name: "", carrot_cost: "" });
-          setImportUrl("");
-          setImportedImageUrl(null);
+          if (submittedImports !== appliedImports.current) return;
+          const clearDraft = () => {
+            draftRevision.current++;
+            setForm({ name: "", carrot_cost: "" });
+            setImportUrl("");
+            setImportedImageUrl(null);
+          };
+          const attempt = latestImport.current;
+          if (!attempt || (attempt === previousAttempt && !importWasPending)) {
+            clearDraft();
+            return;
+          }
+          const clearUnlessReplaced = () => {
+            if (submittedImports !== appliedImports.current) return;
+            if (lastRewardEdit.current > submittedRevision) return;
+            if (draftRevision.current !== Math.max(submittedRevision, attempt.revision)) return;
+            clearDraft();
+          };
+          if (attempt.pending) attempt.afterSettled = clearUnlessReplaced;
+          else clearUnlessReplaced();
         },
       }
     );
@@ -123,8 +154,11 @@ export function RewardManager() {
     <div className="max-w-2xl mx-auto px-6 pt-6 space-y-4">
       <h2 className="text-xl font-extrabold text-gray-800">🎁 Rewards</h2>
 
-      <form onSubmit={handleCreate} onChange={() => {
+      <form onSubmit={handleCreate} onChange={(e) => {
         draftRevision.current++;
+        if (e.target !== e.currentTarget.elements.namedItem("importUrl")) {
+          lastRewardEdit.current = draftRevision.current;
+        }
         resetErrors();
       }} className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 space-y-3">
         <h3 className="font-bold text-gray-700">Add reward</h3>
@@ -132,6 +166,7 @@ export function RewardManager() {
           <div className="flex gap-2">
             <input
               aria-label="Amazon product link"
+              name="importUrl"
               className="flex-1 border border-gray-200 rounded-xl px-3 py-2 text-sm"
               placeholder="Amazon product link (optional)"
               value={importUrl}
