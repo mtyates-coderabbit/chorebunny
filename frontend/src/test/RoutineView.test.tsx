@@ -7,7 +7,9 @@ import { RoutineView } from "@/components/RoutineView";
 import type { Child, ChildBalance, StreakSummary, Task, ToggleResult } from "@/lib/types";
 import { deferred } from "./deferred";
 
-vi.mock("canvas-confetti", () => ({ default: vi.fn() }));
+vi.mock("canvas-confetti", () => ({
+  default: { create: () => Object.assign(vi.fn(), { reset: vi.fn() }) },
+}));
 
 const navigation = vi.hoisted(() => ({
   router: { push: vi.fn() },
@@ -351,6 +353,29 @@ describe("RoutineView", () => {
     navigation.searchParams.delete("date");
     rerender(<RoutineView routine="morning" />);
     await screen.findByText(/Today · 0\/2 done/);
+    expect(screen.queryByRole("dialog", { name: "Early Bird" })).not.toBeInTheDocument();
+  });
+
+  it("does not show a late achievement from the previously selected child", async () => {
+    vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
+    const result = deferred<ToggleResult>();
+    vi.mocked(api.toggleCompletion).mockReturnValueOnce(result.promise);
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+
+    await userEvent.click(await screen.findByRole("button", { name: /Alice/ }));
+    await userEvent.click(await screen.findByRole("button", { name: /Brush teeth/ }));
+    expect(api.toggleCompletion).toHaveBeenCalledWith(1, expect.any(String), 1);
+    await userEvent.click(screen.getByRole("button", { name: /Bob/ }));
+    await waitFor(() => expect(api.fetchCompletions).toHaveBeenCalledWith(expect.any(String), "morning", 2));
+    await act(async () => result.resolve({
+      action: "created",
+      completion: { id: 1, task_id: 1, child_id: 1, completion_date: "", completed_at: "" },
+      newly_unlocked: [
+        { id: 1, name: "Early Bird", description: "", icon: "🐦", unlocked_at: "" },
+      ],
+    }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /Brush teeth/ })).toBeEnabled());
     expect(screen.queryByRole("dialog", { name: "Early Bird" })).not.toBeInTheDocument();
   });
 

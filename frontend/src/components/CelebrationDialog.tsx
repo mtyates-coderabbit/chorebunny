@@ -1,16 +1,24 @@
 "use client";
 
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { ReactNode } from "react";
+import type { Options as ConfettiOptions, CreateTypes } from "canvas-confetti";
+
+export interface ConfettiBurst {
+  options: ConfettiOptions;
+  delay?: number;
+}
 
 interface Props {
   titleId: string;
   opener?: HTMLButtonElement;
   onDismiss: () => void;
   children: ReactNode;
+  bursts: readonly ConfettiBurst[];
 }
 
-export function CelebrationDialog({ titleId, opener, onDismiss, children }: Props) {
+export function CelebrationDialog({ titleId, opener, onDismiss, children, bursts }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useLayoutEffect(() => {
@@ -26,6 +34,29 @@ export function CelebrationDialog({ titleId, opener, onDismiss, children }: Prop
     };
   }, [opener]);
 
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let dismissed = false;
+    let fire: CreateTypes | undefined;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    void import("canvas-confetti").then(({ default: confetti }) => {
+      if (dismissed) return;
+      const cannon = confetti.create(canvas, { resize: true });
+      fire = cannon;
+      for (const { options, delay } of bursts) {
+        if (delay) timers.push(setTimeout(() => void cannon(options), delay));
+        else void cannon(options);
+      }
+    });
+    return () => {
+      dismissed = true;
+      timers.forEach((timer) => clearTimeout(timer));
+      fire?.reset();
+    };
+  }, [bursts]);
+
   return (
     <dialog
       ref={dialogRef}
@@ -40,6 +71,7 @@ export function CelebrationDialog({ titleId, opener, onDismiss, children }: Prop
       }}
     >
       {children}
+      <canvas ref={canvasRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full" />
     </dialog>
   );
 }

@@ -55,6 +55,7 @@ export function RoutineView({ routine }: Props) {
   const [unlockQueue, setUnlockQueue] = useState<UnlockedAchievement[]>([]);
   const [overlayOpener, setOverlayOpener] = useState<HTMLButtonElement>();
   const [activeChildId, setActiveChildId] = useState<number | null>(null);
+  const selectedChildRef = useRef<number | null>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
 
   const {
@@ -93,6 +94,8 @@ export function RoutineView({ routine }: Props) {
       { taskId },
       {
         onSuccess: (data) => {
+          // The request still updates completions if the family switches children while it is pending.
+          if (selectedChildRef.current !== activeChildId) return;
           if (!wasCompleted && completedCount + 1 === totalCount && celebratedDate !== date) {
             setOverlayOpener(opener);
             setCelebratedDate(date);
@@ -241,7 +244,12 @@ export function RoutineView({ routine }: Props) {
           {children.map((child) => (
             <button
               key={child.id}
-              onClick={() => setActiveChildId(child.id)}
+              onClick={() => {
+                if (selectedChildRef.current === child.id) return;
+                selectedChildRef.current = child.id;
+                setActiveChildId(child.id);
+                setUnlockQueue([]);
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-semibold border transition-colors ${
                 activeChildId === child.id
                   ? "text-white border-transparent"

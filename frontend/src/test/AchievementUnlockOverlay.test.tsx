@@ -6,8 +6,9 @@ import { AchievementUnlockOverlay } from "@/components/AchievementUnlockOverlay"
 import type { UnlockedAchievement } from "@/lib/types";
 
 // canvas-confetti is not available in jsdom — stub it out
-const confetti = vi.fn();
-vi.mock("canvas-confetti", () => ({ default: confetti }));
+const confetti = Object.assign(vi.fn(), { reset: vi.fn() });
+const createConfetti = vi.fn(() => confetti);
+vi.mock("canvas-confetti", () => ({ default: { create: createConfetti } }));
 
 const ACHIEVEMENT: UnlockedAchievement = {
   id: 1,
@@ -25,10 +26,14 @@ describe("AchievementUnlockOverlay", () => {
     expect(screen.getByText(/Completed the morning routine/)).toBeInTheDocument();
   });
 
-  it("fires confetti once on mount", async () => {
+  it("fires confetti once through a canvas inside the modal", async () => {
     confetti.mockClear();
+    createConfetti.mockClear();
     render(<AchievementUnlockOverlay achievement={ACHIEVEMENT} onDismiss={vi.fn()} />);
+    const canvas = screen.getByRole("dialog", { name: "Early Bird" }).querySelector("canvas");
+    expect(canvas).toBeInstanceOf(HTMLCanvasElement);
     await vi.waitFor(() => expect(confetti).toHaveBeenCalledOnce());
+    expect(createConfetti).toHaveBeenCalledWith(canvas, { resize: true });
   });
 
   it("calls onDismiss when the button is clicked", async () => {

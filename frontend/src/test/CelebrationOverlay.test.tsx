@@ -5,7 +5,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { CelebrationOverlay } from "@/components/CelebrationOverlay";
 
 // canvas-confetti is not available in jsdom — stub it out
-vi.mock("canvas-confetti", () => ({ default: vi.fn() }));
+const confetti = Object.assign(vi.fn(), { reset: vi.fn() });
+const createConfetti = vi.fn(() => confetti);
+vi.mock("canvas-confetti", () => ({ default: { create: createConfetti } }));
 
 describe("CelebrationOverlay", () => {
   it("renders the earned carrot count", () => {
@@ -18,6 +20,16 @@ describe("CelebrationOverlay", () => {
   it("shows the congratulatory heading", () => {
     render(<CelebrationOverlay earned={5} total={5} onDismiss={vi.fn()} />);
     expect(screen.getByRole("dialog", { name: "Amazing job!" })).toBeInTheDocument();
+  });
+
+  it("starts confetti inside the modal and stops it when the modal is removed", async () => {
+    createConfetti.mockClear();
+    const { unmount } = render(<CelebrationOverlay earned={5} total={5} onDismiss={vi.fn()} />);
+    const canvas = screen.getByRole("dialog", { name: "Amazing job!" }).querySelector("canvas");
+    expect(canvas).toBeInstanceOf(HTMLCanvasElement);
+    await vi.waitFor(() => expect(createConfetti).toHaveBeenCalledWith(canvas, { resize: true }));
+    unmount();
+    expect(confetti.reset).toHaveBeenCalledOnce();
   });
 
   it("calls onDismiss when the button is clicked", async () => {

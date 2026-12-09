@@ -1,8 +1,19 @@
 "use client";
 
-import { useEffect, useId, useRef } from "react";
-import { CelebrationDialog } from "./CelebrationDialog";
+import { useId } from "react";
+import { CelebrationDialog, type ConfettiBurst } from "./CelebrationDialog";
 import type { UnlockedAchievement } from "@/lib/types";
+
+const BURSTS: readonly ConfettiBurst[] = [
+  {
+    options: {
+      particleCount: 100,
+      spread: 70,
+      origin: { y: 0.5 },
+      colors: ["#F97316", "#4ADE80", "#7DD3FC", "#FACC15"],
+    },
+  },
+];
 
 interface Props {
   achievement: UnlockedAchievement;
@@ -13,24 +24,8 @@ interface Props {
 /** Celebratory overlay shown once per newly unlocked achievement, with a confetti burst that fires only on mount. */
 export function AchievementUnlockOverlay({ achievement, opener, onDismiss }: Props) {
   const titleId = useId();
-  const fired = useRef(false);
-
-  useEffect(() => {
-    if (fired.current) return;
-    fired.current = true;
-
-    import("canvas-confetti").then(({ default: confetti }) => {
-      confetti({
-        particleCount: 100,
-        spread: 70,
-        origin: { y: 0.5 },
-        colors: ["#F97316", "#4ADE80", "#7DD3FC", "#FACC15"],
-      });
-    });
-  }, []);
-
   return (
-    <CelebrationDialog titleId={titleId} opener={opener} onDismiss={onDismiss}>
+    <CelebrationDialog titleId={titleId} opener={opener} onDismiss={onDismiss} bursts={BURSTS}>
       <div
         className="bg-white rounded-2xl p-8 mx-6 flex flex-col items-center gap-4 shadow-2xl max-w-sm w-full border"
         style={{ borderColor: "#F97316" }}
