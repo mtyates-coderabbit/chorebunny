@@ -1,57 +1,55 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useId } from "react";
+import { CelebrationDialog, type ConfettiBurst } from "./CelebrationDialog";
+
+const BURSTS: readonly ConfettiBurst[] = [
+  {
+    options: {
+      particleCount: 120,
+      spread: 80,
+      origin: { y: 0.5 },
+      colors: ["#F97316", "#4ADE80", "#7DD3FC", "#F472B6", "#FACC15"],
+    },
+  },
+  {
+    delay: 300,
+    options: {
+      particleCount: 60,
+      angle: 60,
+      spread: 55,
+      origin: { x: 0, y: 0.6 },
+      colors: ["#F97316", "#4ADE80", "#7DD3FC"],
+    },
+  },
+  {
+    delay: 300,
+    options: {
+      particleCount: 60,
+      angle: 120,
+      spread: 55,
+      origin: { x: 1, y: 0.6 },
+      colors: ["#F97316", "#4ADE80", "#7DD3FC"],
+    },
+  },
+];
 
 interface Props {
   earned: number;
   total: number;
+  opener?: HTMLButtonElement;
   onDismiss: () => void;
 }
 
-export function CelebrationOverlay({ earned, total, onDismiss }: Props) {
-  const fired = useRef(false);
-
-  useEffect(() => {
-    if (fired.current) return;
-    fired.current = true;
-
-    import("canvas-confetti").then(({ default: confetti }) => {
-      confetti({
-        particleCount: 120,
-        spread: 80,
-        origin: { y: 0.5 },
-        colors: ["#F97316", "#4ADE80", "#7DD3FC", "#F472B6", "#FACC15"],
-      });
-      setTimeout(() => {
-        confetti({
-          particleCount: 60,
-          angle: 60,
-          spread: 55,
-          origin: { x: 0, y: 0.6 },
-          colors: ["#F97316", "#4ADE80", "#7DD3FC"],
-        });
-        confetti({
-          particleCount: 60,
-          angle: 120,
-          spread: 55,
-          origin: { x: 1, y: 0.6 },
-          colors: ["#F97316", "#4ADE80", "#7DD3FC"],
-        });
-      }, 300);
-    });
-  }, []);
-
+export function CelebrationOverlay({ earned, total, opener, onDismiss }: Props) {
+  const titleId = useId();
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
-      onClick={onDismiss}
-    >
+    <CelebrationDialog titleId={titleId} opener={opener} onDismiss={onDismiss} bursts={BURSTS}>
       <div
         className="bg-white rounded-3xl p-10 mx-6 flex flex-col items-center gap-5 shadow-2xl max-w-sm w-full"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="text-7xl animate-bounce">🥕</div>
-        <h2 className="text-3xl font-extrabold text-orange-500 text-center">
+        <h2 id={titleId} className="text-3xl font-extrabold text-orange-500 text-center">
           Amazing job!
         </h2>
         <p className="text-xl font-bold text-gray-700 text-center">
@@ -69,6 +67,6 @@ export function CelebrationOverlay({ earned, total, onDismiss }: Props) {
           Woohoo! 🎉
         </button>
       </div>
-    </div>
+    </CelebrationDialog>
   );
 }
