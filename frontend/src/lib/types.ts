@@ -195,3 +195,12 @@ export interface SettingsUpdate {
   morning_reminder_time?: string | null;
   evening_reminder_time?: string | null;
 }
+
+export interface AchievementStatus {
+  id: number;
+  name: string;
+  description: string;
+  icon: string;
+  unlocked: boolean;
+  unlocked_at: string | null;
+}

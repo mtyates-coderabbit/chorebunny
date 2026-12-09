@@ -1,4 +1,4 @@
-import type { Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
+import type { AchievementStatus, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -177,6 +177,11 @@ export function updateSettings(data: SettingsUpdate): Promise<Settings> {
     body: JSON.stringify(data),
     signal: AbortSignal.timeout(SETTINGS_WRITE_TIMEOUT_MS),
   });
+}
+
+/** Return every achievement with the given child's unlock state for each. */
+export function fetchAchievements(childId: number): Promise<AchievementStatus[]> {
+  return req(`/api/achievements?child_id=${childId}`);
 }
 
 /** Return current and longest completion streaks, optionally scoped to a routine and/or child. */

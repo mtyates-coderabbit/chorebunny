@@ -1,10 +1,17 @@
 from __future__ import annotations
 
+from base64 import urlsafe_b64encode
+
+import pytest
+
 from tests.push_helpers import AUTH, KEY, push_key
 
 from app import crud, schemas
 from app.config import Settings
 from app.models import PushSubscription
+
+
+UPDATED_AUTH = urlsafe_b64encode(b"updated-auth-key").decode().rstrip("=")
 
 
 def _subscription(endpoint="https://fcm.googleapis.com/abc", p256dh=KEY, auth=AUTH, child_id=None):
@@ -45,6 +52,42 @@ class TestSubscribe:
         res = client.post("/api/push/subscribe", json=_subscription(child_id=child_b.id))
         assert res.json()["child_id"] == child_b.id
         assert db.query(PushSubscription).count() == 1
+
+    @pytest.mark.parametrize("existing", [False, True])
+    @pytest.mark.parametrize("missing_child_id", [0, 99999])
+    def test_missing_child_rejected_before_writing(self, client, db, existing, missing_child_id):
+        if existing:
+            child = crud.create_child(db, schemas.ChildCreate(name="Alice"))
+            original = client.post(
+                "/api/push/subscribe", json=_subscription(child_id=child.id)
+            ).json()
+        res = client.post(
+            "/api/push/subscribe",
+            json=_subscription(child_id=missing_child_id, p256dh=push_key(2), auth=UPDATED_AUTH),
+        )
+        assert res.status_code == 404
+        assert res.json() == {"detail": "Child not found"}
+        if existing:
+            stored = db.query(PushSubscription).one()
+            assert schemas.PushSubscription.model_validate(stored).model_dump(mode="json") == original
+        else:
+            assert db.query(PushSubscription).count() == 0
+
+    def test_upsert_preserves_identity_and_creation_time(self, db):
+        child = crud.create_child(db, schemas.ChildCreate(name="Alice"))
+        original = crud.upsert_push_subscription(
+            db, schemas.PushSubscriptionCreate(**_subscription(child_id=child.id))
+        )
+        original_id, original_created_at = original.id, original.created_at
+        updated = crud.upsert_push_subscription(
+            db, schemas.PushSubscriptionCreate(**_subscription(p256dh=push_key(2), auth=UPDATED_AUTH))
+        )
+        assert updated.id == original_id
+        assert updated.created_at == original_created_at
+        assert updated.child_id is None
+        stored = db.query(PushSubscription).one()
+        assert stored.p256dh == push_key(2)
+        assert stored.auth == UPDATED_AUTH
 
     def test_malformed_payload_rejected(self, client):
         assert client.post("/api/push/subscribe", json={"endpoint": "https://fcm.googleapis.com/x"}).status_code == 422
