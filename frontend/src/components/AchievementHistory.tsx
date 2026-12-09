@@ -56,14 +56,18 @@ function ChildAchievementHistoryRow({ child }: ChildAchievementHistoryRowProps) 
 
 /** Parent admin section listing every child's unlocked achievements and unlock dates, most recent first. */
 export function AchievementHistory() {
-  const { data: children = [], isLoading } = useChildren();
+  const { data: children = [], isLoading, isError } = useChildren();
 
   if (isLoading) return null;
 
   return (
     <div className="max-w-2xl mx-auto px-6 pt-6 space-y-4">
       <h2 className="text-xl font-extrabold text-gray-800">🏆 Achievement history</h2>
-      {children.length === 0 ? (
+      {isError ? (
+        <p role="alert" className="text-gray-400 text-sm">
+          Unable to load children.
+        </p>
+      ) : children.length === 0 ? (
         <p className="text-gray-400 text-sm">Add a child to see their achievement history.</p>
       ) : (
         <div className="space-y-4">

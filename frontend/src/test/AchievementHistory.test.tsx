@@ -42,6 +42,21 @@ describe("AchievementHistory", () => {
     vi.mocked(api.fetchAchievements).mockResolvedValue([]);
   });
 
+  it("shows a child loading error when the children request fails", async () => {
+    vi.mocked(api.fetchChildren).mockRejectedValueOnce(new Error("Request failed"));
+    renderView();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unable to load children.");
+    expect(screen.queryByText("Add a child to see their achievement history.")).not.toBeInTheDocument();
+  });
+
+  it("invites parents to add a child when there are no children", async () => {
+    renderView();
+
+    expect(await screen.findByText("Add a child to see their achievement history.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("renders unlocked achievements sorted most recent first", async () => {
     vi.mocked(api.fetchChildren).mockResolvedValue([CHILDREN[0]]);
     vi.mocked(api.fetchAchievements).mockResolvedValue([
