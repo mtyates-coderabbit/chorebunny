@@ -15,8 +15,9 @@ depends_on = None
 
 def upgrade() -> None:
     """Create per-child savings goals with a positive dollar target and optional completion timestamp."""
+    # Databases upgraded under the original revision may already have this table.
     op.execute("""
-        CREATE TABLE goals (
+        CREATE TABLE IF NOT EXISTS goals (
             id             INTEGER  PRIMARY KEY AUTOINCREMENT,
             child_id       INTEGER  NOT NULL REFERENCES children(id) ON DELETE CASCADE,
             name           TEXT     NOT NULL,

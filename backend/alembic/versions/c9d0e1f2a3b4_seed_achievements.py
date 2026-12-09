@@ -26,6 +26,11 @@ DEFINITIONS = (
 
 def upgrade() -> None:
     """Populate missing definitions without overwriting existing badges or unlocks."""
+    context = op.get_context()
+    if not context.as_sql:
+        # The original goals migration also used the achievement schema revision ID.
+        context.script.get_revision(down_revision).module.upgrade()
+
     achievements = sa.table(
         "achievements",
         sa.column("key", sa.String()),
