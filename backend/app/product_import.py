@@ -4,8 +4,11 @@ There is no free Amazon product API available for this project, so this parses t
 page markup instead. That markup can change at any time without notice, so this is inherently
 fragile and may need upkeep as Amazon's page structure evolves.
 """
+import ipaddress
 import re
+import socket
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 import httpx
 
@@ -17,6 +20,50 @@ _TIMEOUT_SECONDS = 5.0
 
 _PRICE_META_PROPERTIES = ("og:price:amount", "product:price:amount")
 _PRICE_RE = re.compile(r"\$\s?(\d[\d,]*\.\d{2})")
+
+# Only these storefronts are accepted; this also closes off SSRF (fetching internal/
+# cloud-metadata addresses) since the server fetches whatever URL the client supplies.
+_ALLOWED_HOST_SUFFIXES = (
+    "amazon.com", "amazon.co.uk", "amazon.ca", "amazon.de", "amazon.fr", "amazon.it",
+    "amazon.es", "amazon.in", "amazon.co.jp", "amazon.com.au", "amazon.com.mx",
+    "amazon.com.br", "amazon.nl", "amazon.se", "amazon.pl", "amazon.sg", "amazon.ae",
+    "amazon.sa", "amazon.eg", "amazon.com.tr",
+)
+
+_NOT_AN_AMAZON_LINK = "That link doesn't look like an Amazon product page. Paste a link from amazon.com or another Amazon storefront."
+
+
+def _is_allowed_amazon_host(hostname: str) -> bool:
+    """Return True if hostname is exactly an allowed Amazon domain or a subdomain of one."""
+    hostname = hostname.lower()
+    return any(hostname == suffix or hostname.endswith(f".{suffix}") for suffix in _ALLOWED_HOST_SUFFIXES)
+
+
+def _resolves_to_public_address(hostname: str) -> bool:
+    """Return True if every address hostname resolves to is a public (non-private/loopback/link-local) IP."""
+    try:
+        infos = socket.getaddrinfo(hostname, None)
+    except socket.gaierror:
+        return False
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            return False
+    return True
+
+
+def _validate_product_url(url: str) -> None:
+    """Raise ProductImportError unless url is an https link to an allowed Amazon storefront host."""
+    parsed = urlparse(url)
+    if parsed.scheme != "https":
+        raise ProductImportError("Only https Amazon product links are supported.")
+    if parsed.username or parsed.password:
+        raise ProductImportError(_NOT_AN_AMAZON_LINK)
+    hostname = parsed.hostname or ""
+    if not _is_allowed_amazon_host(hostname):
+        raise ProductImportError(_NOT_AN_AMAZON_LINK)
+    if not _resolves_to_public_address(hostname):
+        raise ProductImportError("Couldn't resolve that link to a product page.")
 
 
 @dataclass
@@ -58,13 +105,16 @@ def _extract_price(html: str) -> float | None:
 
 def fetch_product_info(url: str) -> ProductInfo:
     """Fetch the product page at url and extract its title, price, and main image; raise ProductImportError on any failure."""
+    _validate_product_url(url)
     try:
         response = httpx.get(
             url,
             headers={"User-Agent": _USER_AGENT},
             timeout=_TIMEOUT_SECONDS,
-            follow_redirects=True,
+            follow_redirects=False,
         )
+        if response.is_redirect:
+            raise ProductImportError("That link redirected somewhere else. Paste the direct Amazon product page URL.")
         response.raise_for_status()
     except httpx.TimeoutException as exc:
         raise ProductImportError("Timed out fetching that product page. Try again in a moment.") from exc
