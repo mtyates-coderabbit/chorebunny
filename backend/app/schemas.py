@@ -196,6 +196,8 @@ class Settings(BaseModel):
     carrots_per_dollar: int = Field(default=15, ge=1)
     morning_reminder_time: str | None = Field(default=None, pattern=_REMINDER_TIME_PATTERN)
     evening_reminder_time: str | None = Field(default=None, pattern=_REMINDER_TIME_PATTERN)
+    morning_escalation_minutes: int = Field(default=15, ge=0)
+    evening_escalation_minutes: int = Field(default=15, ge=0)
 
 
 class ChildBalance(BaseModel):
@@ -215,8 +217,12 @@ class SettingsUpdate(BaseModel):
     carrots_per_dollar: int | None = Field(default=None, ge=1)
     morning_reminder_time: str | None = Field(default=None, pattern=_REMINDER_TIME_PATTERN)
     evening_reminder_time: str | None = Field(default=None, pattern=_REMINDER_TIME_PATTERN)
+    morning_escalation_minutes: int | None = Field(default=None, ge=0)
+    evening_escalation_minutes: int | None = Field(default=None, ge=0)
 
-    @field_validator("morning_cutoff_hour", "carrots_per_dollar")
+    @field_validator(
+        "morning_cutoff_hour", "carrots_per_dollar", "morning_escalation_minutes", "evening_escalation_minutes"
+    )
     @classmethod
     def _reject_explicit_null(cls: type["SettingsUpdate"], v: int | None) -> int:
         """Reject an explicit null for settings that always have a default; omitted fields are unaffected."""

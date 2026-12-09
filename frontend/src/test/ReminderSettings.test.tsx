@@ -17,6 +17,8 @@ const baseSettings: Settings = {
   carrots_per_dollar: 15,
   morning_reminder_time: null,
   evening_reminder_time: null,
+  morning_escalation_minutes: 15,
+  evening_escalation_minutes: 15,
 };
 
 async function renderSettings() {
@@ -77,6 +79,66 @@ describe("ReminderSettings", () => {
     vi.mocked(api.updateSettings).mockRejectedValue(new Error("Save failed"));
     await renderSettings();
     await userEvent.type(screen.getByLabelText("Morning routine reminder"), "0700");
+    await screen.findByRole("alert");
+  });
+});
+
+describe("ReminderSettings escalation window", () => {
+  it("renders the default escalation minutes for both routines", async () => {
+    await renderSettings();
+    expect(screen.getByLabelText("Morning escalation window (minutes)")).toHaveValue(15);
+    expect(screen.getByLabelText("Evening escalation window (minutes)")).toHaveValue(15);
+  });
+
+  it("renders persisted escalation minutes", async () => {
+    vi.mocked(api.fetchSettings).mockResolvedValue({
+      ...baseSettings,
+      morning_escalation_minutes: 20,
+      evening_escalation_minutes: 5,
+    });
+    await renderSettings();
+    expect(screen.getByLabelText("Morning escalation window (minutes)")).toHaveValue(20);
+    expect(screen.getByLabelText("Evening escalation window (minutes)")).toHaveValue(5);
+  });
+
+  it("saves the morning escalation minutes when changed", async () => {
+    await renderSettings();
+    const input = screen.getByLabelText("Morning escalation window (minutes)");
+    await userEvent.clear(input);
+    await userEvent.type(input, "20");
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ morning_escalation_minutes: 20 }));
+  });
+
+  it("saves the evening escalation minutes independently", async () => {
+    await renderSettings();
+    const input = screen.getByLabelText("Evening escalation window (minutes)");
+    await userEvent.clear(input);
+    await userEvent.type(input, "5");
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ evening_escalation_minutes: 5 }));
+  });
+
+  it("allows setting the escalation window to zero to disable it", async () => {
+    await renderSettings();
+    const input = screen.getByLabelText("Morning escalation window (minutes)");
+    await userEvent.clear(input);
+    await userEvent.type(input, "0");
+    await waitFor(() => expect(api.updateSettings).toHaveBeenCalledWith({ morning_escalation_minutes: 0 }));
+  });
+
+  it("does not save while the escalation field is cleared", async () => {
+    await renderSettings();
+    const input = screen.getByLabelText("Morning escalation window (minutes)");
+    await userEvent.clear(input);
+    expect(api.updateSettings).not.toHaveBeenCalled();
+    expect(input).toHaveValue(null);
+  });
+
+  it("shows an error alert when saving the escalation window fails", async () => {
+    vi.mocked(api.updateSettings).mockRejectedValue(new Error("Save failed"));
+    await renderSettings();
+    const input = screen.getByLabelText("Morning escalation window (minutes)");
+    await userEvent.clear(input);
+    await userEvent.type(input, "20");
     await screen.findByRole("alert");
   });
 });

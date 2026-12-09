@@ -16,6 +16,8 @@ def get_settings(db: Session) -> schemas.Settings:
         carrots_per_dollar=int(rows.get("carrots_per_dollar", 15)),
         morning_reminder_time=rows.get("morning_reminder_time"),
         evening_reminder_time=rows.get("evening_reminder_time"),
+        morning_escalation_minutes=int(rows.get("morning_escalation_minutes", 15)),
+        evening_escalation_minutes=int(rows.get("evening_escalation_minutes", 15)),
     )
 
 
@@ -490,6 +492,18 @@ def get_completions(
     else:
         q = q.where(models.TaskCompletion.child_id.is_(None))
     return list(db.scalars(q))
+
+
+def has_completions_for_routine(db: Session, routine: str, completion_date: date) -> bool:
+    """Return whether any completion of a routine task (including archived tasks) exists for completion_date, across all children."""
+    q = (
+        select(models.TaskCompletion.id)
+        .join(models.Task)
+        .where(models.TaskCompletion.completion_date == completion_date)
+        .where(models.Task.routine == routine)
+        .limit(1)
+    )
+    return db.scalar(q) is not None
 
 
 def task_exists(db: Session, task_id: int) -> bool:
