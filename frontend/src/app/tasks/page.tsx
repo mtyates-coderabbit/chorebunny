@@ -1,10 +1,7 @@
 import Link from "next/link";
-import { ChildManager } from "@/components/ChildManager";
+import { AdminDashboardTabs } from "@/components/AdminDashboardTabs";
 import { ChoreBunnyLogo } from "@/components/ChoreBunnyLogo";
-import { RedemptionQueue } from "@/components/RedemptionQueue";
 import { ReminderSettings } from "@/components/ReminderSettings";
-import { RewardManager } from "@/components/RewardManager";
-import { TaskManager } from "@/components/TaskManager";
 
 /** Render task management with links to routines and metrics. */
 export default function TasksPage() {
@@ -27,11 +24,8 @@ export default function TasksPage() {
           </Link>
         </div>
       </div>
-      <ChildManager />
-      <RedemptionQueue />
+      <AdminDashboardTabs />
       <ReminderSettings />
-      <RewardManager />
-      <TaskManager />
     </div>
   );
 }

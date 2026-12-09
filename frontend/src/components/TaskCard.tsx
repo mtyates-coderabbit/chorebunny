@@ -1,11 +1,12 @@
 "use client";
 
+import type { MouseEventHandler } from "react";
 import type { Task } from "@/lib/types";
 
 interface Props {
   task: Task;
   isCompleted: boolean;
-  onToggle: () => void;
+  onToggle: MouseEventHandler<HTMLButtonElement>;
   isPending?: boolean;
 }
 

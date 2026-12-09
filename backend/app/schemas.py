@@ -2,7 +2,7 @@ import base64
 import re
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from cryptography.hazmat.primitives.asymmetric import ec
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
@@ -10,12 +10,15 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 from app.push_transport import validate_push_endpoint
 
 
+ChildColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+
+
 class ChildCreate(BaseModel):
     """Payload for creating a new child profile."""
 
     name: str
     avatar: str = "🐰"
-    color: str = "#F97316"
+    color: ChildColor = "#F97316"
 
 
 class ChildUpdate(BaseModel):
@@ -23,7 +26,7 @@ class ChildUpdate(BaseModel):
 
     name: str = None
     avatar: str = None
-    color: str = None
+    color: ChildColor = None
 
 
 class Child(BaseModel):

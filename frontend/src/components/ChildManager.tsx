@@ -38,8 +38,16 @@ export function ChildManager() {
   const handleUpdate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing || !editing.name.trim()) return;
+    const currentColor = children.find((child) => child.id === editing.id)?.color;
     update.mutate(
-      { id: editing.id, data: { name: editing.name, avatar: editing.avatar, color: editing.color } },
+      {
+        id: editing.id,
+        data: {
+          name: editing.name,
+          avatar: editing.avatar,
+          ...(editing.color !== currentColor ? { color: editing.color } : {}),
+        },
+      },
       { onSuccess: () => setEditing(null) }
     );
   };
@@ -173,7 +181,7 @@ export function ChildManager() {
             >
               <span
                 className="text-xl w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                style={{ background: child.color + "22" }}
+                style={{ backgroundColor: child.color + "22" }}
               >
                 {child.avatar}
               </span>
