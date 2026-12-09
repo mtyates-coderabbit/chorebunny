@@ -8,6 +8,7 @@ import ipaddress
 import re
 import socket
 from dataclasses import dataclass
+from html import unescape
 from urllib.parse import urlparse
 
 import httpx
@@ -84,8 +85,8 @@ def _meta_content(html: str, prop: str) -> str | None:
     tag_match = re.search(rf'<meta\b[^>]*?property=["\']{re.escape(prop)}["\'][^>]*?>', html, re.IGNORECASE)
     if not tag_match:
         return None
-    content_match = re.search(r'content=["\']([^"\']*)["\']', tag_match.group(0), re.IGNORECASE)
-    return content_match.group(1) if content_match else None
+    content_match = re.search(r'''content=(["'])(.*?)\1''', tag_match.group(0), re.IGNORECASE | re.DOTALL)
+    return unescape(content_match.group(2)) if content_match else None
 
 
 def _extract_price(html: str) -> float | None:

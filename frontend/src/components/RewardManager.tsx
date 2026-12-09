@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useImportReward, useRewardMutations, useRewards } from "@/hooks/useRewards";
 
 interface EditState {
@@ -55,6 +55,8 @@ export function RewardManager() {
   const [importUrl, setImportUrl] = useState("");
   const [importedImageUrl, setImportedImageUrl] = useState<string | null>(null);
   const [editing, setEditing] = useState<EditState | null>(null);
+  const draftRevision = useRef(0);
+  const importRevision = useRef(0);
 
   const resetErrors = () => {
     if (create.isError) create.reset();
@@ -67,8 +69,12 @@ export function RewardManager() {
     e.preventDefault();
     resetErrors();
     if (!importUrl.trim()) return;
+    const revision = draftRevision.current;
+    importRevision.current++;
     importReward.mutate(importUrl, {
       onSuccess: (result) => {
+        if (revision !== draftRevision.current) return;
+        importRevision.current++;
         setForm({ name: result.name, carrot_cost: String(result.suggested_carrot_cost) });
         setImportedImageUrl(result.image_url);
       },
@@ -79,10 +85,13 @@ export function RewardManager() {
     e.preventDefault();
     resetErrors();
     if (!form.name.trim()) return;
+    const revision = importRevision.current;
     create.mutate(
       { name: form.name, carrot_cost: Number(form.carrot_cost), image_url: importedImageUrl },
       {
         onSuccess: () => {
+          if (revision !== importRevision.current) return;
+          draftRevision.current++;
           setForm({ name: "", carrot_cost: "" });
           setImportUrl("");
           setImportedImageUrl(null);
@@ -114,7 +123,10 @@ export function RewardManager() {
     <div className="max-w-2xl mx-auto px-6 pt-6 space-y-4">
       <h2 className="text-xl font-extrabold text-gray-800">🎁 Rewards</h2>
 
-      <form onSubmit={handleCreate} onChange={resetErrors} className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 space-y-3">
+      <form onSubmit={handleCreate} onChange={() => {
+        draftRevision.current++;
+        resetErrors();
+      }} className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100 space-y-3">
         <h3 className="font-bold text-gray-700">Add reward</h3>
         <div className="space-y-2 pb-2 border-b border-dashed border-gray-200">
           <div className="flex gap-2">

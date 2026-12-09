@@ -76,6 +76,17 @@ class TestFetchProductInfo:
         product = product_import.fetch_product_info("https://www.amazon.com/dp/B000TEST")
         assert product.price == 42.50
 
+    def test_preserves_quotes_and_decodes_metadata_once(self, monkeypatch):
+        html = """
+        <meta content="Kid's Kit &amp; Tools" property="og:title">
+        <meta property="og:image" content='https://images.example.com/x?a="kit"&amp;b=1&amp;label=&amp;amp;'>
+        <meta property="og:price:amount" content="19.99">
+        """
+        monkeypatch.setattr(product_import.httpx, "get", _fake_get(html))
+        product = product_import.fetch_product_info("https://www.amazon.com/dp/B000TEST")
+        assert product.name == "Kid's Kit & Tools"
+        assert product.image_url == 'https://images.example.com/x?a="kit"&b=1&label=&amp;'
+
     def test_missing_title_and_price_raises_import_error(self, monkeypatch):
         monkeypatch.setattr(product_import.httpx, "get", _fake_get("<html><body>no meta here</body></html>"))
         with pytest.raises(product_import.ProductImportError, match="Couldn't find a product name and price"):

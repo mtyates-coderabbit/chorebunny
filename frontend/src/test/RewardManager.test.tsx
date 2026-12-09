@@ -212,6 +212,58 @@ describe("RewardManager Amazon import", () => {
     expect(api.createReward).not.toHaveBeenCalled();
   });
 
+  it.each(["Amazon product link", "New reward name", "New reward carrot cost"])(
+    "ignores a pending import after editing %s",
+    async (label) => {
+      await renderManager();
+      const result = deferred<RewardImportResult>();
+      vi.mocked(api.importReward).mockReturnValue(result.promise);
+      const link = screen.getByLabelText("Amazon product link");
+      await userEvent.type(link, "https://www.amazon.com/dp/B000TEST");
+      await userEvent.click(screen.getByRole("button", { name: "Import" }));
+      await userEvent.type(screen.getByLabelText(label), label === "New reward carrot cost" ? "1" : "x");
+      await act(async () => result.resolve(importResult));
+      await screen.findByRole("button", { name: "Import" });
+      expect(screen.getByLabelText("New reward name")).toHaveValue(label === "New reward name" ? "Screen timex" : "Screen time");
+      expect(screen.getByLabelText("New reward carrot cost")).toHaveValue(label === "New reward carrot cost" ? 201 : 20);
+      expect(screen.queryByRole("img", { name: "Imported product" })).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(["import", "save"])("preserves a newer import when %s finishes first", async (first) => {
+    await renderManager();
+    const save = deferred<Reward>();
+    const importRequest = deferred<RewardImportResult>();
+    vi.mocked(api.createReward).mockReturnValue(save.promise);
+    vi.mocked(api.importReward).mockReturnValue(importRequest.promise);
+
+    await userEvent.click(screen.getByRole("button", { name: "Add reward" }));
+    const link = screen.getByLabelText("Amazon product link");
+    await userEvent.type(link, "https://www.amazon.com/dp/B000TEST");
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByRole("button", { name: "Importing…" });
+
+    const finishImport = async () => {
+      await act(async () => importRequest.resolve(importResult));
+      await screen.findByDisplayValue("Lego Set");
+    };
+    const finishSave = async () => {
+      await act(async () => save.resolve(reward));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Add reward" })).toBeEnabled());
+    };
+    if (first === "import") {
+      await finishImport();
+      await finishSave();
+    } else {
+      await finishSave();
+      await finishImport();
+    }
+    expect(link).toHaveValue("https://www.amazon.com/dp/B000TEST");
+    expect(screen.getByLabelText("New reward name")).toHaveValue("Lego Set");
+    expect(screen.getByLabelText("New reward carrot cost")).toHaveValue(300);
+    expect(screen.getByRole("img", { name: "Imported product" })).toHaveAttribute("src", importResult.image_url);
+  });
+
   it("lets the parent edit a pre-filled field before saving", async () => {
     await renderAndImport();
     await screen.findByDisplayValue("Lego Set");
@@ -235,6 +287,10 @@ describe("RewardManager Amazon import", () => {
       carrot_cost: 300,
       image_url: "https://images.example.com/lego.jpg",
     });
+    await waitFor(() => expect(screen.getByLabelText("New reward name")).toHaveValue(""));
+    expect(screen.getByLabelText("New reward carrot cost")).toHaveValue(null);
+    expect(screen.getByLabelText("Amazon product link")).toHaveValue("");
+    expect(screen.queryByRole("img", { name: "Imported product" })).not.toBeInTheDocument();
   });
 
   it("shows a preview image after a successful import that has one", async () => {
