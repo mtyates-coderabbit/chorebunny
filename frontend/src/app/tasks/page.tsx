@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AchievementHistory } from "@/components/AchievementHistory";
 import { ChildManager } from "@/components/ChildManager";
 import { ChoreBunnyLogo } from "@/components/ChoreBunnyLogo";
 import { RedemptionQueue } from "@/components/RedemptionQueue";
@@ -27,6 +28,7 @@ export default function TasksPage() {
         </div>
       </div>
       <ChildManager />
+      <AchievementHistory />
       <RedemptionQueue />
       <RewardManager />
       <TaskManager />
