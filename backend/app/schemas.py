@@ -1,7 +1,10 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+ChildColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
 
 
 class ChildCreate(BaseModel):
@@ -9,7 +12,7 @@ class ChildCreate(BaseModel):
 
     name: str
     avatar: str = "🐰"
-    color: str = "#F97316"
+    color: ChildColor = "#F97316"
 
 
 class ChildUpdate(BaseModel):
@@ -17,7 +20,7 @@ class ChildUpdate(BaseModel):
 
     name: str = None
     avatar: str = None
-    color: str = None
+    color: ChildColor = None
 
 
 class Child(BaseModel):

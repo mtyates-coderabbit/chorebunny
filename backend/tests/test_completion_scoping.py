@@ -43,8 +43,8 @@ def test_missing_child_returns_404_without_inserting(client, db, morning_task, c
     assert db.scalars(select(TaskCompletion)).all() == []
 
 
-@pytest.mark.parametrize("field", ["name", "avatar", "color"])
-def test_child_update_rejects_null_and_preserves_omitted_fields(client, field):
+@pytest.mark.parametrize(("field", "value"), [("name", "Alicia"), ("avatar", "🐻"), ("color", "#7DD3FC")])
+def test_child_update_rejects_null_and_preserves_omitted_fields(client, field, value):
     child = client.post("/api/children", json={"name": "Alice"}).json()
     response = client.put(f"/api/children/{child['id']}", json={field: None})
     assert response.status_code == 422
@@ -52,9 +52,9 @@ def test_child_update_rejects_null_and_preserves_omitted_fields(client, field):
     response = client.put(f"/api/children/{child['id']}", json={})
     assert response.status_code == 200
     assert response.json() == child
-    response = client.put(f"/api/children/{child['id']}", json={field: "updated"})
+    response = client.put(f"/api/children/{child['id']}", json={field: value})
     assert response.status_code == 200
-    assert response.json() == {**child, field: "updated"}
+    assert response.json() == {**child, field: value}
 
 
 @pytest.mark.parametrize("scoped", [False, True])
