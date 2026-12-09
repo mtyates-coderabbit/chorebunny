@@ -1,13 +1,13 @@
 """add goals table
 
-Revision ID: d1e2f3a4b5c6
+Revision ID: d0e1f2a3b4c5
 Revises: c9d0e1f2a3b4
 Create Date: 2026-10-29
 
 """
 from alembic import op
 
-revision = "d1e2f3a4b5c6"
+revision = "d0e1f2a3b4c5"
 down_revision = "c9d0e1f2a3b4"
 branch_labels = None
 depends_on = None
