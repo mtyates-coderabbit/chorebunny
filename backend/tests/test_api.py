@@ -439,6 +439,33 @@ class TestChildrenAPI:
         assert data["avatar"] == "🐻"
         assert data["color"] == "#7DD3FC"
 
+    @pytest.mark.parametrize("color", ["linear-gradient(red, blue)", "#7DD3FC\n", None])
+    def test_child_writes_reject_invalid_color(self, client, color):
+        res = client.post("/api/children", json={"name": "Alice", "color": color})
+        assert res.status_code == 422
+        assert res.json()["detail"][0]["loc"] == ["body", "color"]
+        assert client.get("/api/children").json() == []
+
+        child = client.post("/api/children", json={"name": "Alice", "color": "#7dd3FC"}).json()
+        res = client.put(f"/api/children/{child['id']}", json={"color": color})
+        assert res.status_code == 422
+        assert res.json()["detail"][0]["loc"] == ["body", "color"]
+        assert client.get("/api/children").json()[0]["color"] == "#7dd3FC"
+
+    def test_update_child_with_legacy_color(self, client, db):
+        child = Child(name="Alice", color="linear-gradient(red, blue)")
+        db.add(child)
+        db.commit()
+
+        res = client.put(f"/api/children/{child.id}", json={"name": "Alicia"})
+        assert res.status_code == 200
+        assert res.json()["name"] == "Alicia"
+        assert res.json()["color"] == "linear-gradient(red, blue)"
+
+        res = client.put(f"/api/children/{child.id}", json={"color": "#4ade80"})
+        assert res.status_code == 200
+        assert res.json()["color"] == "#4ade80"
+
     def test_get_balance_starts_at_zero(self, client):
         """Verify a new child's balance endpoint returns zero totals and dollar value."""
         child_id = client.post("/api/children", json={"name": "Alice"}).json()["id"]

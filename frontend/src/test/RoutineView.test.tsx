@@ -92,6 +92,23 @@ describe("RoutineView", () => {
     } as StreakSummary);
   });
 
+  it("does not render an image from a legacy child color", async () => {
+    vi.mocked(api.fetchChildren).mockResolvedValue([
+      { ...CHILDREN[0], color: "linear-gradient(red, blue)" },
+      CHILDREN[1],
+    ]);
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+
+    const alice = await screen.findByRole("button", { name: /Alice/ });
+    await userEvent.click(alice);
+    expect(alice.style.backgroundImage).toBe("");
+    expect(alice.style.backgroundColor).toBe("");
+
+    const bob = screen.getByRole("button", { name: /Bob/ });
+    await userEvent.click(bob);
+    expect(bob).toHaveStyle({ backgroundColor: "rgb(125, 211, 252)" });
+  });
+
   it.each(["", "invalid", "2026-2-03", "2026-02-30", "2025-02-29", "2026-13-01", "2026-00-10", "2026-03-00", "0000-01-01", "2026-03-10T00:00:00", "2026-03-11"])(
     "falls back to today for invalid or future date %j",
     async (date) => {
