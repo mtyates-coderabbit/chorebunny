@@ -103,7 +103,7 @@ describe("authorized API proxy", () => {
     expect(await response.text()).toBe("API unavailable");
   });
 
-  it.each(["/api/unknown", "/api/tasks%2f..%2fadmin", "/api/tasks/1/extra", "/api/tasks/reorder", "/api/tasks/1/reorder/extra", "/api/rewards/1/extra", "/api/goals/abc", "/api/redemptions/1/approved"])("rejects paths outside the API allowlist: %s", async (path) => {
+  it.each(["/api/unknown", "/api/tasks%2f..%2fadmin", "/api/tasks/1/extra", "/api/tasks/reorder", "/api/tasks/1/reorder/extra", "/api/rewards/1/extra", "/api/goals/abc", "/api/redemptions/1", "/api/redemptions/abc/approve", "/api/redemptions/1/approved", "/api/redemptions/1/deny/extra"])("rejects paths outside the API allowlist: %s", async (path) => {
     expect((await GET(request(path))).status).toBe(404);
     expect(upstream).not.toHaveBeenCalled();
   });
@@ -112,6 +112,12 @@ describe("authorized API proxy", () => {
     const response = await GET(request(path));
     expect(response.status).toBe(200);
     expect(upstream).toHaveBeenCalled();
+  });
+
+  it.each(["/api/redemptions", "/api/redemptions/1/approve", "/api/redemptions/1/deny"])("forwards redemption writes: %s", async (path) => {
+    const response = await POST(request(path, { method: "POST", headers: { origin: "https://chores.example" }, body: "{}" }));
+    expect(response.status).toBe(200);
+    expect(String(upstream.mock.calls[0][0])).toBe(`https://backend.example${path}`);
   });
 });
 
