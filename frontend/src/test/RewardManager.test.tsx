@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RewardManager } from "@/components/RewardManager";
-import type { Reward } from "@/lib/types";
+import type { Reward, RewardImportResult } from "@/lib/types";
 import { deferred } from "./deferred";
 
 vi.mock("@/lib/api", () => ({
@@ -11,11 +11,12 @@ vi.mock("@/lib/api", () => ({
   createReward: vi.fn(),
   updateReward: vi.fn(),
   deleteReward: vi.fn(),
+  importReward: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
 
-const reward: Reward = { id: 1, name: "Ice cream", carrot_cost: 50, is_active: true, created_at: "" };
+const reward: Reward = { id: 1, name: "Ice cream", carrot_cost: 50, is_active: true, image_url: null, created_at: "" };
 
 async function renderManager() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -64,6 +65,20 @@ describe("RewardManager create form", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't reach the server. Check your connection and try again."
     );
+  });
+});
+
+describe("RewardManager reward list", () => {
+  it("shows an image for a reward that has one, and none for a reward that doesn't", async () => {
+    vi.mocked(api.fetchRewards).mockResolvedValue([
+      reward,
+      { ...reward, id: 2, name: "Lego Set", image_url: "https://images.example.com/lego.jpg" },
+    ]);
+    const { container } = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RewardManager /></QueryClientProvider>);
+    await screen.findByText("Lego Set");
+    const images = container.querySelectorAll("img");
+    expect(images).toHaveLength(1);
+    expect(images[0]).toHaveAttribute("src", "https://images.example.com/lego.jpg");
   });
 });
 
@@ -118,7 +133,7 @@ describe("RewardManager errors", () => {
     await screen.findByRole("alert");
     await userEvent.click(screen.getByRole("button", { name: action }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    if (action === "Add reward") expect(api.createReward).toHaveBeenCalledWith({ name: "Screen time", carrot_cost: 20 });
+    if (action === "Add reward") expect(api.createReward).toHaveBeenCalledWith({ name: "Screen time", carrot_cost: 20, image_url: null });
   });
 
   it.each([true, false])("clears a create error when toggling active=$0", async (active) => {
@@ -161,5 +176,116 @@ describe("RewardManager errors", () => {
     expect(screen.getByRole("button", { name: "Add reward" })).toBeDisabled();
     await act(async () => result.resolve(reward));
     await waitFor(() => expect(screen.getByPlaceholderText("Reward name")).toHaveValue(""));
+  });
+});
+
+const importResult: RewardImportResult = {
+  name: "Lego Set",
+  price: 19.99,
+  image_url: "https://images.example.com/lego.jpg",
+  suggested_carrot_cost: 300,
+};
+
+describe("RewardManager Amazon import", () => {
+  async function renderAndImport(result = importResult) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><RewardManager /></QueryClientProvider>);
+    await screen.findByText("Ice cream");
+    vi.mocked(api.importReward).mockResolvedValue(result);
+    await userEvent.type(screen.getByLabelText("Amazon product link"), "https://www.amazon.com/dp/B000TEST");
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+  }
+
+  it("disables the Import button until a link is entered", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><RewardManager /></QueryClientProvider>);
+    await screen.findByText("Ice cream");
+    expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Amazon product link"), "https://www.amazon.com/dp/B000TEST");
+    expect(screen.getByRole("button", { name: "Import" })).toBeEnabled();
+  });
+
+  it("pre-fills the name and carrot cost from the import without auto-saving", async () => {
+    await renderAndImport();
+    await waitFor(() => expect(screen.getByPlaceholderText("Reward name")).toHaveValue("Lego Set"));
+    expect(screen.getByPlaceholderText("Carrot cost")).toHaveValue(300);
+    expect(api.createReward).not.toHaveBeenCalled();
+  });
+
+  it("lets the parent edit a pre-filled field before saving", async () => {
+    await renderAndImport();
+    await screen.findByDisplayValue("Lego Set");
+    const nameInput = screen.getByPlaceholderText("Reward name");
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, "Lego Castle");
+    await userEvent.click(screen.getByRole("button", { name: "Add reward" }));
+    expect(api.createReward).toHaveBeenCalledWith({
+      name: "Lego Castle",
+      carrot_cost: 300,
+      image_url: "https://images.example.com/lego.jpg",
+    });
+  });
+
+  it("includes the imported image_url when the reward is saved", async () => {
+    await renderAndImport();
+    await screen.findByDisplayValue("Lego Set");
+    await userEvent.click(screen.getByRole("button", { name: "Add reward" }));
+    expect(api.createReward).toHaveBeenCalledWith({
+      name: "Lego Set",
+      carrot_cost: 300,
+      image_url: "https://images.example.com/lego.jpg",
+    });
+  });
+
+  it("shows a preview image after a successful import that has one", async () => {
+    const { container } = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RewardManager /></QueryClientProvider>);
+    await screen.findByText("Ice cream");
+    vi.mocked(api.importReward).mockResolvedValue(importResult);
+    await userEvent.type(screen.getByLabelText("Amazon product link"), "https://www.amazon.com/dp/B000TEST");
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByDisplayValue("Lego Set");
+    const images = container.querySelectorAll("img");
+    expect(images).toHaveLength(1);
+    expect(images[0]).toHaveAttribute("src", "https://images.example.com/lego.jpg");
+  });
+
+  it("shows no preview image when the import has no image", async () => {
+    const { container } = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RewardManager /></QueryClientProvider>);
+    await screen.findByText("Ice cream");
+    vi.mocked(api.importReward).mockResolvedValue({ ...importResult, image_url: null });
+    await userEvent.type(screen.getByLabelText("Amazon product link"), "https://www.amazon.com/dp/B000TEST");
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByDisplayValue("Lego Set");
+    expect(container.querySelectorAll("img")).toHaveLength(0);
+  });
+
+  it("shows the server's error detail when import fails", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><RewardManager /></QueryClientProvider>);
+    await screen.findByText("Ice cream");
+    vi.mocked(api.importReward).mockRejectedValue(
+      new Error(
+        'API 422: {"detail":"Couldn\'t find a product name and price on that page. Try a different product link."}'
+      )
+    );
+    await userEvent.type(screen.getByLabelText("Amazon product link"), "https://www.amazon.com/dp/B000TEST");
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't find a product name and price on that page. Try a different product link."
+    );
+    expect(api.createReward).not.toHaveBeenCalled();
+  });
+
+  it("clears the import error when the link is edited again", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><RewardManager /></QueryClientProvider>);
+    await screen.findByText("Ice cream");
+    vi.mocked(api.importReward).mockRejectedValue(new Error("Failed to fetch"));
+    const linkInput = screen.getByLabelText("Amazon product link");
+    await userEvent.type(linkInput, "https://www.amazon.com/dp/B000TEST");
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByRole("alert");
+    await userEvent.type(linkInput, "x");
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 });

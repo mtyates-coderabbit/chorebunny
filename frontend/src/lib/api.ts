@@ -1,4 +1,4 @@
-import type { AchievementStatus, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
+import type { AchievementStatus, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -113,6 +113,11 @@ export function updateReward(id: number, data: RewardUpdate): Promise<Reward> {
 
 export function deleteReward(id: number): Promise<void> {
   return req(`/api/rewards/${id}`, { method: "DELETE" });
+}
+
+/** Fetch a product page and extract its name, price, and image; rejects with HTTP 422 if it can't be fetched or parsed. */
+export function importReward(url: string): Promise<RewardImportResult> {
+  return req("/api/rewards/import", { method: "POST", body: JSON.stringify({ url }) });
 }
 
 /** Return redemption requests oldest first, optionally filtered by child and status. */

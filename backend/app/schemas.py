@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 
 class ChildCreate(BaseModel):
@@ -210,6 +210,7 @@ class RewardCreate(BaseModel):
     name: str = Field(pattern=r"\S")
     carrot_cost: int = Field(ge=1)
     is_active: bool = True
+    image_url: str | None = None
 
 
 class RewardUpdate(BaseModel):
@@ -218,6 +219,7 @@ class RewardUpdate(BaseModel):
     name: str | None = Field(default=None, pattern=r"\S")
     carrot_cost: int | None = Field(default=None, ge=1)
     is_active: bool | None = None
+    image_url: str | None = None
 
     @field_validator("name", "carrot_cost", "is_active")
     @classmethod
@@ -235,9 +237,25 @@ class Reward(BaseModel):
     name: str
     carrot_cost: int
     is_active: bool
+    image_url: str | None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class RewardImportRequest(BaseModel):
+    """Payload naming a product page URL to import reward fields from."""
+
+    url: HttpUrl
+
+
+class RewardImportResult(BaseModel):
+    """Product name, price, and image extracted from a product page, plus a suggested carrot cost at the current conversion rate."""
+
+    name: str
+    price: float
+    image_url: str | None
+    suggested_carrot_cost: int
 
 
 class RedemptionRequestCreate(BaseModel):

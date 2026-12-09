@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createReward, deleteReward, fetchRewards, updateReward } from "@/lib/api";
+import { createReward, deleteReward, fetchRewards, importReward, updateReward } from "@/lib/api";
 import type { RewardCreate, RewardUpdate } from "@/lib/types";
 
 /** Fetch rewards cheapest first; activeOnly limits to the child-facing catalog. */
@@ -26,4 +26,9 @@ export function useRewardMutations() {
   });
 
   return { create, update, remove };
+}
+
+/** Import a reward's name, price, and image from a product link; does not persist anything. */
+export function useImportReward() {
+  return useMutation({ mutationFn: (url: string) => importReward(url) });
 }
