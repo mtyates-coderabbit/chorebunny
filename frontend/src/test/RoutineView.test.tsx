@@ -592,7 +592,7 @@ describe("RoutineView", () => {
   it.each(["failed", "pending"])("resets a child's %s reward request when switching children", async (state) => {
     vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
     vi.mocked(api.fetchRewards).mockResolvedValue([
-      { id: 1, name: "Ice cream", carrot_cost: 10, is_active: true, created_at: "" },
+      { id: 1, name: "Ice cream", carrot_cost: 10, is_active: true, image_url: null, created_at: "" },
     ]);
     vi.mocked(api.fetchBalance).mockImplementation(async (childId) => ({
       child_id: childId, current_balance: 50, lifetime_earned: 50, lifetime_redeemed: 0, dollar_value: 0,

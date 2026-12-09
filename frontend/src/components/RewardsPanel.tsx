@@ -51,6 +51,14 @@ export function RewardsPanel({ childId }: Props) {
         const canAfford = balance !== undefined && reward.carrot_cost <= balance.current_balance;
         return (
           <div key={reward.id} className="flex items-center gap-3 bg-white rounded-2xl px-4 py-3 shadow-sm border border-orange-100">
+            {reward.image_url && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={reward.image_url}
+                alt=""
+                className="h-12 w-12 object-cover rounded-xl border border-orange-100 flex-shrink-0"
+              />
+            )}
             <div className="flex-1">
               <p className="font-bold text-gray-800">{reward.name}</p>
               <p className="text-sm text-orange-600">{reward.carrot_cost} 🥕</p>
