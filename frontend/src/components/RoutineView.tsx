@@ -35,7 +35,7 @@ function offsetDate(dateStr: string, days: number): string {
  * Defaults to today; date can be changed via ?date=YYYY-MM-DD in the URL.
  * Task clicks toggle completion; a successful final-task toggle triggers a
  * celebration at most once for the selected date until another date is celebrated.
- * Any newly unlocked achievements from a toggle response are queued and shown
+ * Newly unlocked achievements from a toggle on today’s routine are queued and shown
  * one at a time, never replayed on remount since the queue is only ever
  * appended to from a toggle mutation's own success callback.
  */
@@ -53,6 +53,7 @@ export function RoutineView({ routine }: Props) {
   const [celebratedDate, setCelebratedDate] = useState<string | null>(null);
   const [showCelebrationDate, setShowCelebrationDate] = useState<string | null>(null);
   const [unlockQueue, setUnlockQueue] = useState<UnlockedAchievement[]>([]);
+  const [overlayOpener, setOverlayOpener] = useState<HTMLButtonElement>();
   const [activeChildId, setActiveChildId] = useState<number | null>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
 
@@ -86,17 +87,19 @@ export function RoutineView({ routine }: Props) {
 
   const isLoading = !childrenLoaded || tasksLoading || completionsLoading;
 
-  const handleToggle = (taskId: number) => {
+  const handleToggle = (taskId: number, opener: HTMLButtonElement) => {
     const wasCompleted = completedIds.has(taskId);
     toggle.mutate(
       { taskId },
       {
         onSuccess: (data) => {
           if (!wasCompleted && completedCount + 1 === totalCount && celebratedDate !== date) {
+            setOverlayOpener(opener);
             setCelebratedDate(date);
             setShowCelebrationDate(date);
           }
-          if (data.newly_unlocked.length > 0) {
+          if (isToday && data.newly_unlocked.length > 0) {
+            setOverlayOpener(opener);
             setUnlockQueue((queue) => [...queue, ...data.newly_unlocked]);
           }
         },
@@ -104,22 +107,25 @@ export function RoutineView({ routine }: Props) {
     );
   };
 
+  const achievement = isToday ? unlockQueue[0] : undefined;
   const other = routine === "morning" ? "evening" : "morning";
 
   return (
     <div className="min-h-screen" style={{ background: "#FFF8F0" }}>
-      {showCelebrationDate === date && (
+      {!achievement && showCelebrationDate === date && (
         <CelebrationOverlay
+          opener={overlayOpener}
           earned={earnedCarrots}
           total={totalCarrots}
           onDismiss={() => setShowCelebrationDate(null)}
         />
       )}
 
-      {unlockQueue.length > 0 && (
+      {achievement && (
         <AchievementUnlockOverlay
-          key={unlockQueue[0].id}
-          achievement={unlockQueue[0]}
+          key={achievement.id}
+          achievement={achievement}
+          opener={overlayOpener}
           onDismiss={() => setUnlockQueue((queue) => queue.slice(1))}
         />
       )}
@@ -298,7 +304,7 @@ export function RoutineView({ routine }: Props) {
               key={task.id}
               task={task}
               isCompleted={completedIds.has(task.id)}
-              onToggle={() => handleToggle(task.id)}
+              onToggle={(event) => handleToggle(task.id, event.currentTarget)}
               isPending={toggle.isPending}
             />
           ))

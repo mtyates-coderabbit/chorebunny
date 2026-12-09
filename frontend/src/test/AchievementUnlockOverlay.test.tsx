@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import "./mockDialog";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi } from "vitest";
 import { AchievementUnlockOverlay } from "@/components/AchievementUnlockOverlay";
@@ -20,7 +21,7 @@ describe("AchievementUnlockOverlay", () => {
   it("shows the badge icon and name", () => {
     render(<AchievementUnlockOverlay achievement={ACHIEVEMENT} onDismiss={vi.fn()} />);
     expect(screen.getByText("🐦")).toBeInTheDocument();
-    expect(screen.getByText("Early Bird")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Early Bird" })).toBeInTheDocument();
     expect(screen.getByText(/Completed the morning routine/)).toBeInTheDocument();
   });
 
@@ -37,13 +38,21 @@ describe("AchievementUnlockOverlay", () => {
     expect(onDismiss).toHaveBeenCalledOnce();
   });
 
-  it("calls onDismiss when the backdrop is clicked", async () => {
+  it("dismisses on a press that starts on the backdrop", () => {
     const onDismiss = vi.fn();
-    const { container } = render(
-      <AchievementUnlockOverlay achievement={ACHIEVEMENT} onDismiss={onDismiss} />
-    );
-    await userEvent.click(container.firstChild as Element);
+    render(<AchievementUnlockOverlay achievement={ACHIEVEMENT} onDismiss={onDismiss} />);
+    fireEvent.mouseDown(screen.getByRole("dialog", { name: "Early Bird" }), { button: 0 });
     expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("does not dismiss when a drag starts inside the card and ends on the backdrop", async () => {
+    const onDismiss = vi.fn();
+    render(<AchievementUnlockOverlay achievement={ACHIEVEMENT} onDismiss={onDismiss} />);
+    await userEvent.pointer([
+      { keys: "[MouseLeft>]", target: screen.getByText("Early Bird") },
+      { keys: "[/MouseLeft]", target: screen.getByRole("dialog", { name: "Early Bird" }) },
+    ]);
+    expect(onDismiss).not.toHaveBeenCalled();
   });
 
   it("does not call onDismiss when the card itself is clicked", async () => {

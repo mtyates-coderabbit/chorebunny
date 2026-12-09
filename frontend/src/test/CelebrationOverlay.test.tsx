@@ -1,3 +1,4 @@
+import "./mockDialog";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -16,7 +17,7 @@ describe("CelebrationOverlay", () => {
 
   it("shows the congratulatory heading", () => {
     render(<CelebrationOverlay earned={5} total={5} onDismiss={vi.fn()} />);
-    expect(screen.getByText("Amazing job!")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Amazing job!" })).toBeInTheDocument();
   });
 
   it("calls onDismiss when the button is clicked", async () => {
@@ -31,7 +32,7 @@ describe("CelebrationOverlay", () => {
     const { container } = render(
       <CelebrationOverlay earned={7} total={7} onDismiss={onDismiss} />
     );
-    // Click the outermost overlay div (the backdrop)
+    // Click the dialog surface outside the card.
     await userEvent.click(container.firstChild as Element);
     expect(onDismiss).toHaveBeenCalledOnce();
   });

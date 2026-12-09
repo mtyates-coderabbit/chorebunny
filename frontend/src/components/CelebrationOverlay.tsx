@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
+import { CelebrationDialog } from "./CelebrationDialog";
 
 interface Props {
   earned: number;
   total: number;
+  opener?: HTMLButtonElement;
   onDismiss: () => void;
 }
 
-export function CelebrationOverlay({ earned, total, onDismiss }: Props) {
+export function CelebrationOverlay({ earned, total, opener, onDismiss }: Props) {
+  const titleId = useId();
   const fired = useRef(false);
 
   useEffect(() => {
@@ -42,16 +45,12 @@ export function CelebrationOverlay({ earned, total, onDismiss }: Props) {
   }, []);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm"
-      onClick={onDismiss}
-    >
+    <CelebrationDialog titleId={titleId} opener={opener} onDismiss={onDismiss}>
       <div
         className="bg-white rounded-3xl p-10 mx-6 flex flex-col items-center gap-5 shadow-2xl max-w-sm w-full"
-        onClick={(e) => e.stopPropagation()}
       >
         <div className="text-7xl animate-bounce">🥕</div>
-        <h2 className="text-3xl font-extrabold text-orange-500 text-center">
+        <h2 id={titleId} className="text-3xl font-extrabold text-orange-500 text-center">
           Amazing job!
         </h2>
         <p className="text-xl font-bold text-gray-700 text-center">
@@ -69,6 +68,6 @@ export function CelebrationOverlay({ earned, total, onDismiss }: Props) {
           Woohoo! 🎉
         </button>
       </div>
-    </div>
+    </CelebrationDialog>
   );
 }
