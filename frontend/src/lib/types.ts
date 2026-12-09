@@ -187,6 +187,8 @@ export interface Settings {
   carrots_per_dollar: number;
   morning_reminder_time: string | null;
   evening_reminder_time: string | null;
+  morning_escalation_minutes: number;
+  evening_escalation_minutes: number;
 }
 
 export interface SettingsUpdate {
@@ -194,4 +196,6 @@ export interface SettingsUpdate {
   carrots_per_dollar?: number;
   morning_reminder_time?: string | null;
   evening_reminder_time?: string | null;
+  morning_escalation_minutes?: number;
+  evening_escalation_minutes?: number;
 }

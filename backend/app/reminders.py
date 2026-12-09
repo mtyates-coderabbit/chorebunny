@@ -1,13 +1,15 @@
-"""Background scheduling and delivery of routine-reminder push notifications."""
+"""Background scheduling and delivery of routine-reminder and escalation push notifications."""
 
 from __future__ import annotations
 
 import json
 import logging
+from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.date import DateTrigger
 from requests import RequestException
 from pywebpush import WebPushException, webpush
 
@@ -27,10 +29,15 @@ def _job_id(routine: str) -> str:
     return f"reminder_{routine}"
 
 
-def send_reminder_push(routine: str) -> None:
-    """Push a routine-start notification to every stored subscription; no-op (logged) if VAPID keys aren't configured."""
+def _escalation_job_id(routine: str) -> str:
+    """Return the APScheduler job id used for a routine's pending one-off escalation nudge."""
+    return f"escalation_{routine}"
+
+
+def _send_push(routine: str, body: str) -> None:
+    """Send a push with the given body to every stored subscription; no-op (logged) if VAPID keys aren't configured."""
     if not settings.vapid_public_key or not settings.vapid_private_key:
-        logger.info("Skipping %s reminder push: VAPID keys are not configured", routine)
+        logger.info("Skipping %s push: VAPID keys are not configured", routine)
         return
 
     db = database.SessionLocal()
@@ -41,7 +48,7 @@ def send_reminder_push(routine: str) -> None:
 
     payload = json.dumps({
         "title": "ChoreBunny",
-        "body": f"Time for the {routine} routine!",
+        "body": body,
         "routine": routine,
     })
     for subscription in subscriptions:
@@ -67,9 +74,32 @@ def send_reminder_push(routine: str) -> None:
                 )
         except (WebPushException, RequestException, ValueError) as exc:
             logger.warning(
-                "Failed to send %s reminder push to subscription %s (%s)",
+                "Failed to send %s push to subscription %s (%s)",
                 routine, subscription.id, type(exc).__name__,
             )
+
+
+def send_reminder_push(routine: str) -> None:
+    """Push a routine-start notification to every stored subscription, then schedule the routine's escalation follow-up."""
+    _send_push(routine, f"Time for the {routine} routine!")
+    db = database.SessionLocal()
+    try:
+        escalation_minutes = getattr(crud.get_settings(db), f"{routine}_escalation_minutes")
+    finally:
+        db.close()
+    _schedule_escalation(routine, escalation_minutes)
+
+
+def send_escalation_if_needed(routine: str) -> None:
+    """Send the 'still time to earn your carrots' nudge for routine unless a task has already been completed today."""
+    db = database.SessionLocal()
+    try:
+        already_completed = crud.has_completions_for_routine(db, routine, date.today())
+    finally:
+        db.close()
+    if already_completed:
+        return
+    _send_push(routine, "Still time to earn your carrots!")
 
 
 def get_scheduled_job(routine: str):
@@ -79,8 +109,42 @@ def get_scheduled_job(routine: str):
     return _scheduler.get_job(_job_id(routine))
 
 
+def get_scheduled_escalation_job(routine: str):
+    """Return the APScheduler job for routine's pending one-off escalation nudge, or None if unscheduled or the scheduler isn't running."""
+    if _scheduler is None:
+        return None
+    return _scheduler.get_job(_escalation_job_id(routine))
+
+
+def _cancel_escalation_job(routine: str) -> None:
+    """Remove routine's pending one-off escalation job, if any, so it can't fire against stale settings."""
+    if _scheduler is None:
+        return
+    job_id = _escalation_job_id(routine)
+    if _scheduler.get_job(job_id):
+        _scheduler.remove_job(job_id)
+
+
+def _schedule_escalation(routine: str, escalation_minutes: int) -> None:
+    """Schedule routine's one-off escalation nudge escalation_minutes from now, replacing any pending one; no-op if disabled."""
+    if _scheduler is None:
+        return
+    _cancel_escalation_job(routine)
+    if not escalation_minutes:
+        return
+    run_date = datetime.now() + timedelta(minutes=escalation_minutes)
+    _scheduler.add_job(
+        send_escalation_if_needed,
+        trigger=DateTrigger(run_date=run_date),
+        args=[routine],
+        id=_escalation_job_id(routine),
+        replace_existing=True,
+    )
+
+
 def reschedule_reminder(routine: str, reminder_time: str | None) -> None:
-    """Remove any existing job for routine, then add a daily cron job at reminder_time ('HH:MM', local time) if set."""
+    """Remove any existing job for routine, then add a daily cron job at reminder_time ('HH:MM', local time) if set; also cancels any now-stale pending escalation."""
+    _cancel_escalation_job(routine)
     if _scheduler is None:
         return
     job_id = _job_id(routine)
@@ -96,6 +160,11 @@ def reschedule_reminder(routine: str, reminder_time: str | None) -> None:
         id=job_id,
         replace_existing=True,
     )
+
+
+def reschedule_escalation(routine: str) -> None:
+    """Cancel routine's pending one-off escalation job after its window changes; the next reminder fire reschedules it correctly."""
+    _cancel_escalation_job(routine)
 
 
 def start_scheduler() -> None:
