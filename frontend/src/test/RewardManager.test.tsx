@@ -320,6 +320,45 @@ describe("RewardManager Amazon import", () => {
     else expect(screen.queryByRole("img", { name: "Imported product" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    { first: "import", outcome: "success" },
+    { first: "save", outcome: "success" },
+    { first: "import", outcome: "failure" },
+    { first: "save", outcome: "failure" },
+  ])("clears saved reward fields and keeps the edited link after a stale import ($first first, $outcome)", async ({ first, outcome }) => {
+    const client = await renderAndImport();
+    const name = await screen.findByDisplayValue("Lego Set");
+    const cost = screen.getByLabelText("New reward carrot cost");
+    const link = screen.getByLabelText("Amazon product link");
+    const add = screen.getByRole("button", { name: "Add reward" });
+    const save = deferred<Reward>();
+    const importRequest = deferred<RewardImportResult>();
+    vi.mocked(api.createReward).mockReturnValue(save.promise);
+    vi.mocked(api.importReward).mockReturnValue(importRequest.promise);
+    await userEvent.click(add);
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByRole("button", { name: "Importing…" });
+    await userEvent.type(link, "2");
+
+    const settleImport = async () => {
+      await act(async () => {
+        if (outcome === "success") importRequest.resolve({ ...importResult, name: "Stale product" });
+        else importRequest.reject(new Error("Failed to fetch"));
+      });
+      await screen.findByRole("button", { name: "Import" });
+    };
+    if (first === "import") await settleImport();
+    await act(async () => save.resolve(reward));
+    await waitFor(() => expect(client.isMutating()).toBe(first === "save" ? 1 : 0));
+    if (first === "save") await settleImport();
+
+    await waitFor(() => expect(add).toBeEnabled());
+    expect(name).toHaveValue("");
+    expect(cost).toHaveValue(null);
+    expect(link).toHaveValue("https://www.amazon.com/dp/B000TEST2");
+    expect(screen.queryByRole("img", { name: "Imported product" })).not.toBeInTheDocument();
+  });
+
   it("lets the parent edit a pre-filled field before saving", async () => {
     await renderAndImport();
     await screen.findByDisplayValue("Lego Set");

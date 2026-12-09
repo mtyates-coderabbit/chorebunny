@@ -109,22 +109,22 @@ export function RewardManager() {
       {
         onSuccess: () => {
           if (submittedImports !== appliedImports.current) return;
-          const clearDraft = () => {
+          const clearDraft = (clearLink: boolean) => {
             draftRevision.current++;
             setForm({ name: "", carrot_cost: "" });
-            setImportUrl("");
+            if (clearLink) setImportUrl("");
             setImportedImageUrl(null);
           };
           const attempt = latestImport.current;
           if (!attempt || (attempt === previousAttempt && !importWasPending)) {
-            clearDraft();
+            clearDraft(true);
             return;
           }
           const clearUnlessReplaced = () => {
             if (submittedImports !== appliedImports.current) return;
             if (lastRewardEdit.current > submittedRevision) return;
-            if (draftRevision.current !== Math.max(submittedRevision, attempt.revision)) return;
-            clearDraft();
+            const linkUnchanged = draftRevision.current === Math.max(submittedRevision, attempt.revision);
+            clearDraft(linkUnchanged);
           };
           if (attempt.pending) {
             setWaitingForImport(true);
