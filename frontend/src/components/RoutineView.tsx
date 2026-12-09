@@ -4,12 +4,14 @@ import { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatLocalDate } from "@/lib/dates";
 import Link from "next/link";
+import type { UnlockedAchievement } from "@/lib/types";
 import { useBalance } from "@/hooks/useBalance";
 import { useChildren } from "@/hooks/useChildren";
 import { useCompletions } from "@/hooks/useCompletions";
 import { useStreaks } from "@/hooks/useStreaks";
 import { useTasks } from "@/hooks/useTasks";
 import { useToggleCompletion } from "@/hooks/useToggleCompletion";
+import { AchievementUnlockOverlay } from "./AchievementUnlockOverlay";
 import { CarrotCounter } from "./CarrotCounter";
 import { CelebrationOverlay } from "./CelebrationOverlay";
 import { ChoreBunnyLogo } from "./ChoreBunnyLogo";
@@ -33,6 +35,9 @@ function offsetDate(dateStr: string, days: number): string {
  * Defaults to today; date can be changed via ?date=YYYY-MM-DD in the URL.
  * Task clicks toggle completion; a successful final-task toggle triggers a
  * celebration at most once for the selected date until another date is celebrated.
+ * Any newly unlocked achievements from a toggle response are queued and shown
+ * one at a time, never replayed on remount since the queue is only ever
+ * appended to from a toggle mutation's own success callback.
  */
 export function RoutineView({ routine }: Props) {
   const router = useRouter();
@@ -47,6 +52,7 @@ export function RoutineView({ routine }: Props) {
 
   const [celebratedDate, setCelebratedDate] = useState<string | null>(null);
   const [showCelebrationDate, setShowCelebrationDate] = useState<string | null>(null);
+  const [unlockQueue, setUnlockQueue] = useState<UnlockedAchievement[]>([]);
   const [activeChildId, setActiveChildId] = useState<number | null>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
 
@@ -85,10 +91,13 @@ export function RoutineView({ routine }: Props) {
     toggle.mutate(
       { taskId },
       {
-        onSuccess: () => {
+        onSuccess: (data) => {
           if (!wasCompleted && completedCount + 1 === totalCount && celebratedDate !== date) {
             setCelebratedDate(date);
             setShowCelebrationDate(date);
+          }
+          if (data.newly_unlocked.length > 0) {
+            setUnlockQueue((queue) => [...queue, ...data.newly_unlocked]);
           }
         },
       }
@@ -104,6 +113,14 @@ export function RoutineView({ routine }: Props) {
           earned={earnedCarrots}
           total={totalCarrots}
           onDismiss={() => setShowCelebrationDate(null)}
+        />
+      )}
+
+      {unlockQueue.length > 0 && (
+        <AchievementUnlockOverlay
+          key={unlockQueue[0].id}
+          achievement={unlockQueue[0]}
+          onDismiss={() => setUnlockQueue((queue) => queue.slice(1))}
         />
       )}
 

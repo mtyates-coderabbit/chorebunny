@@ -262,6 +262,65 @@ describe("RoutineView", () => {
     });
   });
 
+  it("shows a single newly unlocked achievement overlay after a toggle", async () => {
+    vi.mocked(api.toggleCompletion).mockResolvedValueOnce({
+      action: "created",
+      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", completed_at: "" },
+      newly_unlocked: [
+        { id: 1, name: "Early Bird", description: "Completed before 8am", icon: "🐦", unlocked_at: "" },
+      ],
+    });
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    await screen.findByText("Brush teeth");
+    await userEvent.click(screen.getByText("Brush teeth").closest("button")!);
+    expect(await screen.findByText("Early Bird")).toBeInTheDocument();
+    expect(screen.getByText("🐦")).toBeInTheDocument();
+  });
+
+  it("queues multiple simultaneous unlocks and shows them one at a time, advancing on dismiss", async () => {
+    vi.mocked(api.toggleCompletion).mockResolvedValueOnce({
+      action: "created",
+      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", completed_at: "" },
+      newly_unlocked: [
+        { id: 1, name: "Early Bird", description: "Completed before 8am", icon: "🐦", unlocked_at: "" },
+        { id: 2, name: "Streak Star", description: "5-day streak", icon: "⭐", unlocked_at: "" },
+      ],
+    });
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    await screen.findByText("Brush teeth");
+    await userEvent.click(screen.getByText("Brush teeth").closest("button")!);
+
+    expect(await screen.findByText("Early Bird")).toBeInTheDocument();
+    expect(screen.queryByText("Streak Star")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /woohoo/i }));
+    expect(await screen.findByText("Streak Star")).toBeInTheDocument();
+    expect(screen.queryByText("Early Bird")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /woohoo/i }));
+    expect(screen.queryByText("Streak Star")).not.toBeInTheDocument();
+  });
+
+  it("does not replay an already-dismissed unlock on remount or re-render", async () => {
+    vi.mocked(api.toggleCompletion).mockResolvedValueOnce({
+      action: "created",
+      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", completed_at: "" },
+      newly_unlocked: [
+        { id: 1, name: "Early Bird", description: "Completed before 8am", icon: "🐦", unlocked_at: "" },
+      ],
+    });
+    const { rerender } = render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    await screen.findByText("Brush teeth");
+    await userEvent.click(screen.getByText("Brush teeth").closest("button")!);
+    expect(await screen.findByText("Early Bird")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /woohoo/i }));
+    expect(screen.queryByText("Early Bird")).not.toBeInTheDocument();
+
+    rerender(<RoutineView routine="morning" />);
+    expect(screen.queryByText("Early Bird")).not.toBeInTheDocument();
+  });
+
   it("waits for children before showing tasks or fetching completions", async () => {
     const children = deferred<Child[]>();
     vi.mocked(api.fetchChildren).mockReturnValue(children.promise);
