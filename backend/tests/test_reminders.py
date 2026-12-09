@@ -194,26 +194,25 @@ class TestEscalation:
     def test_sending_a_reminder_schedules_the_escalation_follow_up(self, client, db):
         before = datetime.now()
         reminders.send_reminder_push("morning")
-        job = reminders.get_scheduled_escalation_job("morning")
-        assert job is not None
+        [job] = reminders.get_scheduled_escalation_jobs("morning")
         delta = job.trigger.run_date.replace(tzinfo=None) - before
         assert timedelta(minutes=14) < delta <= timedelta(minutes=15, seconds=5)
 
     def test_morning_and_evening_escalations_are_independent(self, client, db):
         reminders.send_reminder_push("morning")
-        assert reminders.get_scheduled_escalation_job("morning") is not None
-        assert reminders.get_scheduled_escalation_job("evening") is None
+        assert len(reminders.get_scheduled_escalation_jobs("morning")) == 1
+        assert len(reminders.get_scheduled_escalation_jobs("evening")) == 0
 
     def test_a_disabled_escalation_window_schedules_nothing(self, client, db):
         client.put("/api/settings", json={"morning_escalation_minutes": 0})
         reminders.send_reminder_push("morning")
-        assert reminders.get_scheduled_escalation_job("morning") is None
+        assert len(reminders.get_scheduled_escalation_jobs("morning")) == 0
 
     def test_a_custom_escalation_window_is_honored(self, client, db):
         client.put("/api/settings", json={"evening_escalation_minutes": 30})
         before = datetime.now()
         reminders.send_reminder_push("evening")
-        job = reminders.get_scheduled_escalation_job("evening")
+        [job] = reminders.get_scheduled_escalation_jobs("evening")
         delta = job.trigger.run_date.replace(tzinfo=None) - before
         assert timedelta(minutes=29) < delta <= timedelta(minutes=30, seconds=5)
 
@@ -237,8 +236,9 @@ class TestEscalation:
         assert payload["body"] == "Still time to earn your carrots!"
         assert payload["routine"] == "morning"
 
+    @pytest.mark.parametrize("archived", [False, True])
     def test_escalation_does_not_send_once_a_task_is_completed(
-        self, client, db, vapid_configured, monkeypatch, morning_task
+        self, client, db, vapid_configured, monkeypatch, morning_task, archived
     ):
         crud.upsert_push_subscription(
             db,
@@ -248,6 +248,8 @@ class TestEscalation:
             ),
         )
         crud.toggle_completion(db, task_id=morning_task.id, completion_date=date.today())
+        if archived:
+            crud.update_task(db, morning_task.id, schemas.TaskUpdate(is_active=False))
         calls = []
         monkeypatch.setattr(reminders, "webpush", lambda **kwargs: calls.append(kwargs))
 
@@ -290,34 +292,66 @@ class TestEscalation:
 
     def test_changing_the_escalation_window_cancels_a_pending_job(self, client, db):
         reminders.send_reminder_push("morning")
-        assert reminders.get_scheduled_escalation_job("morning") is not None
+        assert len(reminders.get_scheduled_escalation_jobs("morning")) == 1
         client.put("/api/settings", json={"morning_escalation_minutes": 45})
-        assert reminders.get_scheduled_escalation_job("morning") is None
+        assert len(reminders.get_scheduled_escalation_jobs("morning")) == 0
 
     def test_clearing_the_escalation_window_cancels_a_pending_job(self, client, db):
         reminders.send_reminder_push("evening")
-        assert reminders.get_scheduled_escalation_job("evening") is not None
+        assert len(reminders.get_scheduled_escalation_jobs("evening")) == 1
         client.put("/api/settings", json={"evening_escalation_minutes": 0})
-        assert reminders.get_scheduled_escalation_job("evening") is None
+        assert len(reminders.get_scheduled_escalation_jobs("evening")) == 0
 
     def test_changing_the_reminder_time_cancels_a_stale_escalation_job(self, client, db):
         client.put("/api/settings", json={"morning_reminder_time": "07:00"})
         reminders.send_reminder_push("morning")
-        assert reminders.get_scheduled_escalation_job("morning") is not None
+        assert len(reminders.get_scheduled_escalation_jobs("morning")) == 1
         client.put("/api/settings", json={"morning_reminder_time": "08:00"})
-        assert reminders.get_scheduled_escalation_job("morning") is None
+        assert len(reminders.get_scheduled_escalation_jobs("morning")) == 0
 
     def test_clearing_the_reminder_time_cancels_a_stale_escalation_job(self, client, db):
         client.put("/api/settings", json={"evening_reminder_time": "19:00"})
         reminders.send_reminder_push("evening")
-        assert reminders.get_scheduled_escalation_job("evening") is not None
+        assert len(reminders.get_scheduled_escalation_jobs("evening")) == 1
         client.put("/api/settings", json={"evening_reminder_time": None})
-        assert reminders.get_scheduled_escalation_job("evening") is None
+        assert len(reminders.get_scheduled_escalation_jobs("evening")) == 0
+
+    def test_overlapping_reminders_keep_both_pending_escalations(self, client):
+        assert client.put("/api/settings", json={"morning_escalation_minutes": 1500}).status_code == 200
+        reminders.send_reminder_push("morning")
+        [first] = reminders.get_scheduled_escalation_jobs("morning")
+
+        reminders.send_reminder_push("morning")
+
+        jobs = reminders.get_scheduled_escalation_jobs("morning")
+        assert len(jobs) == 2
+        assert first.id in {job.id for job in jobs}
+
+    def test_rescheduling_continues_if_one_pending_escalation_has_disappeared(self, client, monkeypatch):
+        client.put("/api/settings", json={"morning_reminder_time": "07:00"})
+        reminders.send_reminder_push("morning")
+        [first] = reminders.get_scheduled_escalation_jobs("morning")
+        reminders.send_reminder_push("morning")
+        reminders.send_reminder_push("evening")
+        scheduler = reminders._scheduler
+        remove_job = scheduler.remove_job
+
+        def remove_after_one_shot_fires(job_id):
+            if job_id == first.id:
+                remove_job(job_id)  # Simulate APScheduler removing the one-shot first.
+            remove_job(job_id)
+
+        monkeypatch.setattr(scheduler, "remove_job", remove_after_one_shot_fires)
+        assert client.put("/api/settings", json={"morning_reminder_time": "08:00"}).status_code == 200
+
+        assert reminders.get_scheduled_escalation_jobs("morning") == []
+        assert len(reminders.get_scheduled_escalation_jobs("evening")) == 1
+        assert str(reminders.get_scheduled_job("morning").trigger) == "cron[hour='8', minute='0']"
 
     def test_unrelated_settings_changes_do_not_disturb_a_pending_escalation(self, client, db):
         reminders.send_reminder_push("morning")
         client.put("/api/settings", json={"carrots_per_dollar": 20})
-        assert reminders.get_scheduled_escalation_job("morning") is not None
+        assert len(reminders.get_scheduled_escalation_jobs("morning")) == 1
 
 
 @pytest.mark.parametrize("error", [Timeout("timeout"), ConnectionError("reset"), ValueError("bad encoding")])

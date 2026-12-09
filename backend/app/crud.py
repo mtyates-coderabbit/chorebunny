@@ -464,13 +464,12 @@ def get_completions(
 
 
 def has_completions_for_routine(db: Session, routine: str, completion_date: date) -> bool:
-    """Return whether any completion of an active routine task exists for completion_date, across all children."""
+    """Return whether any completion of a routine task (including archived tasks) exists for completion_date, across all children."""
     q = (
         select(models.TaskCompletion.id)
         .join(models.Task)
         .where(models.TaskCompletion.completion_date == completion_date)
         .where(models.Task.routine == routine)
-        .where(models.Task.is_active == True)  # noqa: E712
         .limit(1)
     )
     return db.scalar(q) is not None

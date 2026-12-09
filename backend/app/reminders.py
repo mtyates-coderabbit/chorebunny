@@ -6,7 +6,9 @@ import json
 import logging
 from datetime import date, datetime, timedelta
 from urllib.parse import urlsplit
+from uuid import uuid4
 
+from apscheduler.jobstores.base import JobLookupError
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
@@ -29,9 +31,9 @@ def _job_id(routine: str) -> str:
     return f"reminder_{routine}"
 
 
-def _escalation_job_id(routine: str) -> str:
-    """Return the APScheduler job id used for a routine's pending one-off escalation nudge."""
-    return f"escalation_{routine}"
+def _escalation_job_prefix(routine: str) -> str:
+    """Return the shared prefix for a routine's one-off escalation jobs."""
+    return f"escalation_{routine}_"
 
 
 def _send_push(routine: str, body: str) -> None:
@@ -109,51 +111,57 @@ def get_scheduled_job(routine: str):
     return _scheduler.get_job(_job_id(routine))
 
 
-def get_scheduled_escalation_job(routine: str):
-    """Return the APScheduler job for routine's pending one-off escalation nudge, or None if unscheduled or the scheduler isn't running."""
+def get_scheduled_escalation_jobs(routine: str):
+    """Return the pending escalation jobs for a routine."""
     if _scheduler is None:
-        return None
-    return _scheduler.get_job(_escalation_job_id(routine))
+        return []
+    prefix = _escalation_job_prefix(routine)
+    return [job for job in _scheduler.get_jobs() if job.id.startswith(prefix)]
 
 
-def _cancel_escalation_job(routine: str) -> None:
-    """Remove routine's pending one-off escalation job, if any, so it can't fire against stale settings."""
-    if _scheduler is None:
+def _remove_job(scheduler: BackgroundScheduler, job_id: str) -> None:
+    try:
+        scheduler.remove_job(job_id)
+    except JobLookupError:
+        # A one-off job may already have fired and been removed.
+        pass
+
+
+def _cancel_escalation_jobs(routine: str) -> None:
+    """Remove pending escalation jobs that were scheduled with stale settings."""
+    scheduler = _scheduler
+    if scheduler is None:
         return
-    job_id = _escalation_job_id(routine)
-    if _scheduler.get_job(job_id):
-        _scheduler.remove_job(job_id)
+    for job in get_scheduled_escalation_jobs(routine):
+        _remove_job(scheduler, job.id)
 
 
 def _schedule_escalation(routine: str, escalation_minutes: int) -> None:
-    """Schedule routine's one-off escalation nudge escalation_minutes from now, replacing any pending one; no-op if disabled."""
-    if _scheduler is None:
-        return
-    _cancel_escalation_job(routine)
-    if not escalation_minutes:
+    """Schedule a follow-up for this reminder occurrence unless disabled."""
+    scheduler = _scheduler
+    if scheduler is None or not escalation_minutes:
         return
     run_date = datetime.now() + timedelta(minutes=escalation_minutes)
-    _scheduler.add_job(
+    scheduler.add_job(
         send_escalation_if_needed,
         trigger=DateTrigger(run_date=run_date),
         args=[routine],
-        id=_escalation_job_id(routine),
-        replace_existing=True,
+        id=f"{_escalation_job_prefix(routine)}{uuid4().hex}",
     )
 
 
 def reschedule_reminder(routine: str, reminder_time: str | None) -> None:
-    """Remove any existing job for routine, then add a daily cron job at reminder_time ('HH:MM', local time) if set; also cancels any now-stale pending escalation."""
-    _cancel_escalation_job(routine)
-    if _scheduler is None:
+    """Remove any existing job for routine, then add a daily cron job at reminder_time ('HH:MM', local time) if set; also cancels stale pending escalations."""
+    _cancel_escalation_jobs(routine)
+    scheduler = _scheduler
+    if scheduler is None:
         return
     job_id = _job_id(routine)
-    if _scheduler.get_job(job_id):
-        _scheduler.remove_job(job_id)
+    _remove_job(scheduler, job_id)
     if reminder_time is None:
         return
     hour, minute = (int(part) for part in reminder_time.split(":"))
-    _scheduler.add_job(
+    scheduler.add_job(
         send_reminder_push,
         trigger=CronTrigger(hour=hour, minute=minute),
         args=[routine],
@@ -163,8 +171,8 @@ def reschedule_reminder(routine: str, reminder_time: str | None) -> None:
 
 
 def reschedule_escalation(routine: str) -> None:
-    """Cancel routine's pending one-off escalation job after its window changes; the next reminder fire reschedules it correctly."""
-    _cancel_escalation_job(routine)
+    """Cancel the routine's pending escalation jobs after its window changes."""
+    _cancel_escalation_jobs(routine)
 
 
 def start_scheduler() -> None:
