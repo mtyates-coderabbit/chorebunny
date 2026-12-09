@@ -230,7 +230,7 @@ export function MetricsView() {
                   ? "text-white border-transparent"
                   : "bg-white text-gray-600 border-gray-200 hover:border-orange-300"
               }`}
-              style={activeChildId === child.id ? { background: child.color, borderColor: child.color } : undefined}
+              style={activeChildId === child.id ? { backgroundColor: child.color, borderColor: child.color } : undefined}
             >
               <span>{child.avatar}</span>
               {child.name}

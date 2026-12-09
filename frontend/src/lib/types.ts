@@ -193,6 +193,24 @@ export interface GoalUpdate {
   target_dollars?: number;
 }
 
+export interface Settings {
+  morning_cutoff_hour: number;
+  carrots_per_dollar: number;
+  morning_reminder_time: string | null;
+  evening_reminder_time: string | null;
+  morning_escalation_minutes: number;
+  evening_escalation_minutes: number;
+}
+
+export interface SettingsUpdate {
+  morning_cutoff_hour?: number;
+  carrots_per_dollar?: number;
+  morning_reminder_time?: string | null;
+  evening_reminder_time?: string | null;
+  morning_escalation_minutes?: number;
+  evening_escalation_minutes?: number;
+}
+
 export interface AchievementStatus {
   id: number;
   name: string;

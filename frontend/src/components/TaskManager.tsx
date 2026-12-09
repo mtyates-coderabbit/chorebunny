@@ -278,7 +278,7 @@ export function TaskManager() {
                         ? "text-white border-transparent"
                         : "bg-white text-gray-400 border-gray-200 hover:border-orange-300"
                     }`}
-                    style={active ? { background: child.color, borderColor: child.color } : undefined}
+                    style={active ? { backgroundColor: child.color, borderColor: child.color } : undefined}
                   >
                     {child.avatar}
                   </button>

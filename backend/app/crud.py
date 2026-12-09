@@ -9,17 +9,24 @@ from app import achievements, models, schemas
 
 
 def get_settings(db: Session) -> schemas.Settings:
-    """Return current settings, falling back to defaults for any missing keys."""
+    """Return current settings, falling back to defaults (or None for reminder times) for any missing keys."""
     rows = {r.key: r.value for r in db.scalars(select(models.Setting))}
     return schemas.Settings(
         morning_cutoff_hour=int(rows.get("morning_cutoff_hour", 12)),
         carrots_per_dollar=int(rows.get("carrots_per_dollar", 15)),
+        morning_reminder_time=rows.get("morning_reminder_time"),
+        evening_reminder_time=rows.get("evening_reminder_time"),
+        morning_escalation_minutes=int(rows.get("morning_escalation_minutes", 15)),
+        evening_escalation_minutes=int(rows.get("evening_escalation_minutes", 15)),
     )
 
 
 def update_settings(db: Session, data: schemas.SettingsUpdate) -> schemas.Settings:
-    """Apply non-None fields from data to the settings table and return updated settings."""
-    for key, value in data.model_dump(exclude_none=True).items():
+    """Apply explicitly provided fields to the settings table (a provided null clears a clearable setting); omitted fields are unchanged."""
+    for key, value in data.model_dump(exclude_unset=True).items():
+        if value is None:
+            db.execute(delete(models.Setting).where(models.Setting.key == key))
+            continue
         setting = db.get(models.Setting, key)
         if setting:
             setting.value = str(value)
@@ -304,30 +311,22 @@ def complete_goal(db: Session, goal_id: int) -> schemas.Goal | None:
     return _goal_with_progress(db, goal, rate)
 
 
-def upsert_push_subscription(db: Session, data: schemas.PushSubscriptionCreate) -> models.PushSubscription:
+def upsert_push_subscription(db: Session, data: schemas.PushSubscriptionCreate) -> schemas.PushSubscription:
     """Insert a push subscription, or update its keys and child if the endpoint is already stored."""
     statement = insert(models.PushSubscription).values(
-        endpoint=data.endpoint,
-        p256dh=data.keys.p256dh,
-        auth=data.keys.auth,
-        child_id=data.child_id,
+        endpoint=data.endpoint, p256dh=data.keys.p256dh,
+        auth=data.keys.auth, child_id=data.child_id,
     )
-    db.execute(
-        statement.on_conflict_do_update(
-            index_elements=[models.PushSubscription.endpoint],
-            set_={
-                "p256dh": statement.excluded.p256dh,
-                "auth": statement.excluded.auth,
-                "child_id": statement.excluded.child_id,
-            },
-        )
+    upsert = statement.on_conflict_do_update(
+        index_elements=[models.PushSubscription.endpoint],
+        set_={key: getattr(statement.excluded, key) for key in ("p256dh", "auth", "child_id")},
+    ).returning(
+        models.PushSubscription.id, models.PushSubscription.endpoint,
+        models.PushSubscription.child_id, models.PushSubscription.created_at,
     )
+    snapshot = schemas.PushSubscription.model_validate(db.execute(upsert).mappings().one())
     db.commit()
-    return db.scalars(
-        select(models.PushSubscription)
-        .where(models.PushSubscription.endpoint == data.endpoint)
-        .execution_options(populate_existing=True)
-    ).one()
+    return snapshot
 
 
 def delete_push_subscription(db: Session, endpoint: str) -> bool:
@@ -493,6 +492,18 @@ def get_completions(
     else:
         q = q.where(models.TaskCompletion.child_id.is_(None))
     return list(db.scalars(q))
+
+
+def has_completions_for_routine(db: Session, routine: str, completion_date: date) -> bool:
+    """Return whether any completion of a routine task (including archived tasks) exists for completion_date, across all children."""
+    q = (
+        select(models.TaskCompletion.id)
+        .join(models.Task)
+        .where(models.TaskCompletion.completion_date == completion_date)
+        .where(models.Task.routine == routine)
+        .limit(1)
+    )
+    return db.scalar(q) is not None
 
 
 def task_exists(db: Session, task_id: int) -> bool:
