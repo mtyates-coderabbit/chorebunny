@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import crud, product_import, schemas
 
@@ -48,6 +49,21 @@ class TestRewardsAPI:
 
     def test_update_missing_reward_404(self, client):
         assert client.put("/api/rewards/999", json={"name": "x"}).status_code == 404
+
+    def test_update_can_replace_keep_or_clear_reward_image(self, client: TestClient) -> None:
+        reward = _reward(client, image_url="https://images.example.com/original.jpg")
+        path = f"/api/rewards/{reward['id']}"
+        replacement = "https://images.example.com/replacement.jpg"
+
+        for patch, expected_image in [
+            ({"image_url": replacement}, replacement),
+            ({"name": "Updated reward"}, replacement),
+            ({"image_url": None}, None),
+        ]:
+            response = client.put(path, json=patch)
+            assert response.status_code == 200
+            assert response.json()["image_url"] == expected_image
+            assert client.get("/api/rewards").json()[0]["image_url"] == expected_image
 
     def test_active_only_hides_inactive(self, client):
         _reward(client, "Active", 10)

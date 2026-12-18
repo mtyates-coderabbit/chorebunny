@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, POST, PUT, DELETE } from "@/app/api/[...path]/route";
 import { proxy } from "@/proxy";
-import { fetchTasks } from "@/lib/api";
+import { fetchTasks, importReward } from "@/lib/api";
 
 const authorization = `Basic ${Buffer.from("parent:test-password").toString("base64")}`;
 const upstream = vi.fn();
@@ -96,6 +96,32 @@ describe("authorized API proxy", () => {
     expect(upstream.mock.calls[0][1]).toMatchObject({ method: "POST", body: '{"direction":-1}' });
   });
 
+  it("forwards the reward import payload and preserves the backend's 422 detail", async () => {
+    const payload = { url: "https://www.amazon.com/dp/B000TEST" };
+    const error = { detail: "Couldn't find a product name and price on that page." };
+    upstream.mockResolvedValue(Response.json(error, { status: 422 }));
+
+    const response = await POST(request("/api/rewards/import", {
+      method: "POST", body: JSON.stringify(payload), headers: { origin: "https://chores.example" },
+    }));
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual(error);
+    expect(upstream).toHaveBeenCalledWith(new URL("https://backend.example/api/rewards/import"), expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify(payload),
+    }));
+  });
+
+  it("does not allow extra segments on the reward import route", async () => {
+    const response = await POST(request("/api/rewards/import/extra", {
+      method: "POST", body: "{}", headers: { origin: "https://chores.example" },
+    }));
+
+    expect(response.status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it("returns a generic upstream failure", async () => {
     upstream.mockRejectedValue(new Error("sensitive details"));
     const response = await GET(request());
@@ -130,5 +156,18 @@ it("browser API calls use the same origin without a shared key", async () => {
   await fetchTasks("morning");
   expect(upstream).toHaveBeenCalledWith("/api/tasks?routine=morning&active_only=true", {
     headers: { "Content-Type": "application/json" },
+  });
+});
+
+it("requests a reward import from the same origin and returns its suggestions", async () => {
+  const url = "https://www.amazon.com/dp/B000TEST?ref=sample";
+  const suggestions = { name: "Build Kit", price: 19.99, suggested_carrot_cost: 300, image_url: null };
+  upstream.mockResolvedValue(Response.json(suggestions));
+
+  await expect(importReward(url)).resolves.toEqual(suggestions);
+  expect(upstream).toHaveBeenCalledWith("/api/rewards/import", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url }),
   });
 });
