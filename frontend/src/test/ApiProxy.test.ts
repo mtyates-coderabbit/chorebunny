@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync, readdirSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, POST, PUT, DELETE } from "@/app/api/[...path]/route";
@@ -129,7 +130,7 @@ describe("authorized API proxy", () => {
     expect(await response.text()).toBe("API unavailable");
   });
 
-  it.each(["/api/unknown", "/api/tasks%2f..%2fadmin", "/api/tasks/1/extra", "/api/tasks/reorder", "/api/tasks/1/reorder/extra", "/api/rewards/1/extra", "/api/goals/abc", "/api/redemptions/1", "/api/redemptions/abc/approve", "/api/redemptions/1/approved", "/api/redemptions/1/deny/extra"])("rejects paths outside the API allowlist: %s", async (path) => {
+  it.each(["/api/unknown", "/api/tasks%2f..%2fadmin", "/api/tasks/1/extra", "/api/tasks/reorder", "/api/tasks/1/reorder/extra", "/api/rewards/1/extra", "/api/goals/abc", "/api/redemptions/1", "/api/redemptions/abc/approve", "/api/redemptions/1/approved", "/api/redemptions/1/deny/extra", "/api/achievements/1", "/api/achievements/extra", "/api/push", "/api/push/other", "/api/push/subscribe/extra"])("rejects paths outside the API allowlist: %s", async (path) => {
     expect((await GET(request(path))).status).toBe(404);
     expect(upstream).not.toHaveBeenCalled();
   });
@@ -140,10 +141,51 @@ describe("authorized API proxy", () => {
     expect(upstream).toHaveBeenCalled();
   });
 
+  it("forwards achievement reads with their query", async () => {
+    const response = await GET(request("/api/achievements?child_id=1"));
+    expect(response.status).toBe(200);
+    expect(String(upstream.mock.calls[0][0])).toBe("https://backend.example/api/achievements?child_id=1");
+  });
+
+  it.each([["POST", POST], ["DELETE", DELETE]] as const)("forwards push subscription %s", async (method, handler) => {
+    const response = await handler(request("/api/push/subscribe", {
+      method, body: '{"endpoint":"https://push.example/1"}', headers: { origin: "https://chores.example" },
+    }));
+    expect(response.status).toBe(200);
+    expect(String(upstream.mock.calls[0][0])).toBe("https://backend.example/api/push/subscribe");
+    expect(upstream.mock.calls[0][1]).toMatchObject({ method });
+  });
+
   it.each(["/api/redemptions", "/api/redemptions/1/approve", "/api/redemptions/1/deny"])("forwards redemption writes: %s", async (path) => {
     const response = await POST(request(path, { method: "POST", headers: { origin: "https://chores.example" }, body: "{}" }));
     expect(response.status).toBe(200);
     expect(String(upstream.mock.calls[0][0])).toBe(`https://backend.example${path}`);
+  });
+});
+
+describe("allowlist matches the backend", () => {
+  const backend = new URL("../../../backend/app/", import.meta.url);
+  const main = readFileSync(new URL("main.py", backend), "utf8");
+  const moduleByAlias = new Map([...main.matchAll(/from app\.routers\.(\w+) import router as (\w+)/g)].map(([, module, alias]) => [alias, module]));
+  const mountByModule = new Map([...main.matchAll(/include_router\(\s*(\w+),\s*prefix="([^"]*)"/g)].map(([, alias, prefix]) => [moduleByAlias.get(alias), prefix]));
+
+  const routes = readdirSync(new URL("routers/", backend))
+    .filter((file) => file.endsWith(".py") && file !== "__init__.py")
+    .flatMap((file) => {
+      const module = file.replace(/\.py$/, "");
+      const source = readFileSync(new URL(`routers/${file}`, backend), "utf8");
+      const routerPrefix = source.match(/APIRouter\([^)]*prefix="([^"]*)"/)?.[1] ?? "";
+      const mount = mountByModule.get(module) ?? `<${module} router is not mounted in main.py>`;
+      return [...source.matchAll(/@router\.(?:get|post|put|patch|delete)\(\s*"([^"]*)"/g)]
+        .map(([, path]) => `${mount}${routerPrefix}${path}`.replace(/\{[^}]+\}/g, "1"));
+    });
+
+  it("discovers backend routes", () => {
+    expect(routes.length).toBeGreaterThan(30);
+  });
+
+  it.each([...new Set(routes)])("proxies backend route %s", async (path) => {
+    expect((await GET(request(path))).status).not.toBe(404);
   });
 });
 
