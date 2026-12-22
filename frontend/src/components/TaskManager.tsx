@@ -25,6 +25,7 @@ interface EditState {
   carrot_value: number;
   estimated_minutes: string;
   active_days: number[];
+  requires_approval: boolean;
 }
 
 function sameDays(a: number[], b: number[]): boolean {
@@ -36,6 +37,15 @@ function scheduleLabel(days: number[]): string {
   if (sameDays(days, WEEKDAYS)) return "Weekdays";
   if (sameDays(days, [5, 6])) return "Weekends";
   return days.map((day) => DAYS[day].label.slice(0, 3)).join(", ");
+}
+
+function ApprovalToggle({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="flex items-center gap-2 text-sm text-gray-600">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="accent-orange-500" />
+      👀 Needs parent check
+    </label>
+  );
 }
 
 function DayPicker({ days, onChange }: { days: number[]; onChange: (days: number[]) => void }) {
@@ -96,6 +106,7 @@ export function TaskManager() {
     carrot_value: 1,
     estimated_minutes: "",
     active_days: EVERY_DAY,
+    requires_approval: false,
   });
   const [editing, setEditing] = useState<EditState | null>(null);
 
@@ -103,7 +114,7 @@ export function TaskManager() {
     mutationFn: createTask,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tasks"] });
-      setForm({ name: "", description: "", routine: "morning", carrot_value: 1, estimated_minutes: "", active_days: EVERY_DAY });
+      setForm({ name: "", description: "", routine: "morning", carrot_value: 1, estimated_minutes: "", active_days: EVERY_DAY, requires_approval: false });
     },
   });
 
@@ -154,6 +165,7 @@ export function TaskManager() {
           carrot_value: editing.carrot_value,
           estimated_minutes: editing.estimated_minutes ? Number(editing.estimated_minutes) : null,
           active_days: editing.active_days,
+          requires_approval: editing.requires_approval,
         },
       },
       { onSuccess: () => setEditing(null) }
@@ -175,6 +187,7 @@ export function TaskManager() {
       carrot_value: task.carrot_value,
       estimated_minutes: task.estimated_minutes?.toString() ?? "",
       active_days: task.active_days,
+      requires_approval: task.requires_approval,
     });
   };
 
@@ -273,6 +286,7 @@ export function TaskManager() {
             </div>
           </div>
           <DayPicker days={editing.active_days} onChange={(active_days) => changeEdit({ active_days })} />
+          <ApprovalToggle checked={editing.requires_approval} onChange={(requires_approval) => changeEdit({ requires_approval })} />
           {updateMutation.error && (
             <p role="alert" className="text-sm text-red-500">{updateMutation.error.message}</p>
           )}
@@ -331,6 +345,7 @@ export function TaskManager() {
           {!sameDays(task.active_days, EVERY_DAY) && (
             <p className="text-xs text-sky-600">📅 {scheduleLabel(task.active_days)}</p>
           )}
+          {task.requires_approval && <p className="text-xs text-amber-600">👀 Needs parent check</p>}
           {children.length > 0 && (
             <div className="flex gap-1 flex-wrap mt-1">
               {children.map((child: Child) => {
@@ -452,6 +467,7 @@ export function TaskManager() {
           </div>
         </div>
         <DayPicker days={form.active_days} onChange={(active_days) => setForm({ ...form, active_days })} />
+        <ApprovalToggle checked={form.requires_approval} onChange={(requires_approval) => setForm({ ...form, requires_approval })} />
         <button
           type="submit"
           disabled={createMutation.isPending}

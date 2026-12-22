@@ -72,7 +72,12 @@ def evaluate_achievements(db: Session, child_id: int, as_of: date | None = None)
     completed = db.execute(
         select(models.TaskCompletion.completion_date, models.TaskCompletion.task_id)
         .join(models.Task, models.Task.id == models.TaskCompletion.task_id)
-        .where(models.TaskCompletion.child_id == child_id, models.TaskCompletion.completion_date <= as_of, *eligible)
+        .where(
+            models.TaskCompletion.child_id == child_id,
+            models.TaskCompletion.completion_date <= as_of,
+            models.TaskCompletion.status == "approved",
+            *eligible,
+        )
     ).all()
     days: dict[date, dict[str, int]] = {}
     for day, task_id in completed:
@@ -92,7 +97,9 @@ def evaluate_achievements(db: Session, child_id: int, as_of: date | None = None)
     schedules_both = all(any(routine in routines for routines in totals.values()) for routine in ("morning", "evening"))
     perfect_days = full_days if schedules_both else []
     chore_count = db.scalar(select(func.count()).select_from(models.TaskCompletion).where(
-        models.TaskCompletion.child_id == child_id, models.TaskCompletion.completion_date <= as_of
+        models.TaskCompletion.child_id == child_id,
+        models.TaskCompletion.completion_date <= as_of,
+        models.TaskCompletion.status == "approved",
     )) or 0
     balance = db.get(models.ChildBalance, child_id, populate_existing=True)
     values = {

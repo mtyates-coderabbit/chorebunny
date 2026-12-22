@@ -140,6 +140,17 @@ describe("authorized API proxy", () => {
     expect(upstream).toHaveBeenCalled();
   });
 
+  it.each(["/api/completions/pending", "/api/completions/1/approve", "/api/completions/1/reject"])("forwards completion approval routes: %s", async (path) => {
+    const response = await POST(request(path, { method: "POST", headers: { origin: "https://chores.example" }, body: "{}" }));
+    expect(response.status).toBe(200);
+    expect(String(upstream.mock.calls[0][0])).toBe(`https://backend.example${path}`);
+  });
+
+  it.each(["/api/completions/1", "/api/completions/abc/approve", "/api/completions/1/approved", "/api/completions/pending/1", "/api/completions/1/reject/extra"])("rejects malformed completion paths: %s", async (path) => {
+    expect((await GET(request(path))).status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it.each(["/api/bonus-chores", "/api/bonus-chores/1", "/api/bonus-chores/1/toggle"])("forwards bonus chore routes: %s", async (path) => {
     expect((await GET(request(`${path}?date=2026-11-07`))).status).toBe(200);
     const response = await POST(request(path, { method: "POST", headers: { origin: "https://chores.example" }, body: "{}" }));

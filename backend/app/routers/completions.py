@@ -72,3 +72,34 @@ def get_range_summary(
     if (end_date - start_date).days + 1 > MAX_RANGE_DAYS:
         raise HTTPException(status_code=422, detail=f"Date range must not exceed {MAX_RANGE_DAYS} days")
     return crud.get_range_summary(db, start_date=start_date, end_date=end_date, child_id=child_id)
+
+
+_APPROVAL_ERRORS = {
+    "not_found": (404, "Completion not found"),
+    "not_pending": (409, "Completion is not waiting for a parent check"),
+}
+
+
+@router.get("/completions/pending", response_model=list[schemas.PendingCompletion])
+def list_pending_completions(db: Session = Depends(get_db)) -> list[schemas.PendingCompletion]:
+    """Return completions awaiting a parent check, oldest first."""
+    return crud.get_pending_completions(db)
+
+
+@router.post("/completions/{completion_id}/approve", response_model=schemas.ApprovalResult)
+def approve_completion(completion_id: int, db: Session = Depends(get_db)) -> schemas.ApprovalResult:
+    """Approve a pending completion, crediting carrots and returning any new unlocks; 409 if it isn't pending."""
+    result = crud.approve_completion(db, completion_id)
+    if isinstance(result, str):
+        status_code, detail = _APPROVAL_ERRORS[result]
+        raise HTTPException(status_code=status_code, detail=detail)
+    return result
+
+
+@router.post("/completions/{completion_id}/reject", status_code=204)
+def reject_completion(completion_id: int, db: Session = Depends(get_db)) -> None:
+    """Reject a pending completion, returning the task to not done; 409 if it isn't pending."""
+    error = crud.reject_completion(db, completion_id)
+    if error:
+        status_code, detail = _APPROVAL_ERRORS[error]
+        raise HTTPException(status_code=status_code, detail=detail)

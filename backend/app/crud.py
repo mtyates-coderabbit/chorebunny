@@ -546,7 +546,7 @@ def _debit_balance(db: Session, child_id: int | None, carrot_value: int) -> None
 def toggle_completion(
     db: Session, task_id: int, completion_date: date, child_id: int | None = None
 ) -> schemas.ToggleResult | str | None:
-    """Persist a toggle for the task/date and child (None selects no child), crediting or debiting that child's carrot balance; return deleted with no completion or created with the new or concurrently inserted completion, None for a missing task or child, or 'not_scheduled' when completing a task on a weekday it isn't scheduled (undo is always allowed); propagate IntegrityError when insertion fails with no matching completion and no missing task/child, and other database errors."""
+    """Persist a toggle for the task/date and child (None selects no child), crediting or debiting that child's carrot balance; return deleted with no completion or created with the new or concurrently inserted completion, None for a missing task or child, or 'not_scheduled' when completing a task on a weekday it isn't scheduled (undo is always allowed); a child's completion of a task needing a parent check is created pending with no carrots; propagate IntegrityError when insertion fails with no matching completion and no missing task/child, and other database errors."""
     task = db.get(models.Task, task_id)
     if task is None:
         return None
@@ -579,11 +579,13 @@ def toggle_completion(
 
     if not task.is_scheduled_on(completion_date):
         return "not_scheduled"
+    needs_check = task.requires_approval and child_id is not None
     completion = models.TaskCompletion(
         task_id=task_id,
         completion_date=completion_date,
         child_id=child_id,
-        awarded_carrots=task.carrot_value,
+        awarded_carrots=0 if needs_check else task.carrot_value,
+        status="pending" if needs_check else "approved",
     )
     db.add(completion)
     try:
@@ -610,7 +612,7 @@ def toggle_completion(
         raise
     try:
         _credit_balance(db, child_id, completion.awarded_carrots)
-        newly_unlocked = achievements.evaluate_achievements(db, child_id) if child_id is not None else []
+        newly_unlocked = achievements.evaluate_achievements(db, child_id) if child_id is not None and not needs_check else []
         db.commit()
     except Exception:
         db.rollback()
@@ -656,6 +658,7 @@ def get_range_summary(db: Session, start_date: date, end_date: date, child_id: i
         .where(models.TaskCompletion.completion_date >= start_date)
         .where(models.TaskCompletion.completion_date <= end_date)
         .where(models.Task.is_active == True)  # noqa: E712
+        .where(models.TaskCompletion.status == "approved")
     )
     if child_id is not None:
         q = q.where(models.TaskCompletion.child_id == child_id)
@@ -731,6 +734,7 @@ def get_streaks(
         select(models.TaskCompletion.completion_date, models.TaskCompletion.task_id)
         .where(models.TaskCompletion.task_id.in_(masks))
         .where(models.TaskCompletion.completion_date <= today)
+        .where(models.TaskCompletion.status == "approved")
     )
     if child_id is not None:
         q = q.where(models.TaskCompletion.child_id == child_id)
@@ -766,6 +770,7 @@ def get_daily_summary(
         .join(models.Task)
         .where(models.TaskCompletion.completion_date == summary_date)
         .where(models.Task.is_active == True)  # noqa: E712
+        .where(models.TaskCompletion.status == "approved")
     )
     if child_id is not None:
         q = q.where(models.TaskCompletion.child_id == child_id)
@@ -899,3 +904,67 @@ def toggle_bonus_chore(
         db.rollback()
         raise
     return schemas.BonusChoreToggleResult(action=action, newly_unlocked=newly_unlocked)
+
+
+def get_pending_completions(db: Session) -> list[schemas.PendingCompletion]:
+    """Return completions awaiting a parent check, oldest first, with their task's name, routine and current carrot value."""
+    rows = db.execute(
+        select(models.TaskCompletion, models.Task)
+        .join(models.Task)
+        .where(models.TaskCompletion.status == "pending")
+        .order_by(models.TaskCompletion.completed_at, models.TaskCompletion.id)
+    ).all()
+    return [
+        schemas.PendingCompletion(
+            id=completion.id,
+            task_id=task.id,
+            task_name=task.name,
+            routine=task.routine,
+            carrot_value=task.carrot_value,
+            child_id=completion.child_id,
+            completion_date=completion.completion_date,
+            completed_at=completion.completed_at,
+        )
+        for completion, task in rows
+    ]
+
+
+def approve_completion(db: Session, completion_id: int) -> schemas.ApprovalResult | str:
+    """Approve a pending completion, crediting the task's current carrot value and evaluating achievements; returns 'not_found' or 'not_pending' on failure."""
+    completion = db.get(models.TaskCompletion, completion_id)
+    if completion is None:
+        return "not_found"
+    carrots = completion.task.carrot_value
+    try:
+        claimed = db.execute(
+            update(models.TaskCompletion)
+            .where(models.TaskCompletion.id == completion_id, models.TaskCompletion.status == "pending")
+            .values(status="approved", awarded_carrots=carrots)
+        )
+        if claimed.rowcount == 0:
+            db.rollback()
+            return "not_pending"
+        _credit_balance(db, completion.child_id, carrots)
+        newly_unlocked = achievements.evaluate_achievements(db, completion.child_id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(completion)
+    return schemas.ApprovalResult(completion=schemas.Completion.model_validate(completion), newly_unlocked=newly_unlocked)
+
+
+def reject_completion(db: Session, completion_id: int) -> str | None:
+    """Delete a pending completion so the task is not done again; returns 'not_found' or 'not_pending' on failure."""
+    if db.get(models.TaskCompletion, completion_id) is None:
+        return "not_found"
+    deleted = db.execute(
+        delete(models.TaskCompletion).where(
+            models.TaskCompletion.id == completion_id, models.TaskCompletion.status == "pending"
+        )
+    )
+    if deleted.rowcount == 0:
+        db.rollback()
+        return "not_pending"
+    db.commit()
+    return None

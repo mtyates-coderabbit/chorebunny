@@ -23,8 +23,8 @@ const range: RangeSummary = {
   task_stats: [],
 };
 const tasks: Task[] = [
-  { id: 1, name: "Morning", routine: "morning", carrot_value: 2, estimated_minutes: null, is_active: true, description: null, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6] },
-  { id: 2, name: "Evening", routine: "evening", carrot_value: 4, estimated_minutes: null, is_active: true, description: null, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6] },
+  { id: 1, name: "Morning", routine: "morning", carrot_value: 2, estimated_minutes: null, is_active: true, description: null, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6], requires_approval: false },
+  { id: 2, name: "Evening", routine: "evening", carrot_value: 4, estimated_minutes: null, is_active: true, description: null, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6], requires_approval: false },
 ];
 
 function renderMetrics() {
