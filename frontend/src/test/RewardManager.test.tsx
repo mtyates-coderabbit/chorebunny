@@ -427,6 +427,35 @@ describe("RewardManager Amazon import", () => {
     expect(api.createReward).not.toHaveBeenCalled();
   });
 
+  it("does not save the first product's image after importing another product without one", async () => {
+    await renderAndImport();
+    expect(await screen.findByRole("img", { name: "Imported product" })).toBeVisible();
+    const link = screen.getByLabelText("Amazon product link");
+    await userEvent.clear(link);
+    await userEvent.type(link, "https://www.amazon.com/dp/B000SECOND");
+    vi.mocked(api.importReward).mockResolvedValue({
+      name: "Puzzle", price: 10, suggested_carrot_cost: 150, image_url: null,
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    expect(await screen.findByDisplayValue("Puzzle")).toBeVisible();
+    expect(screen.queryByRole("img", { name: "Imported product" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Add reward" }));
+    expect(api.createReward).toHaveBeenCalledWith({ name: "Puzzle", carrot_cost: 150, image_url: null });
+  });
+
+  it("keeps a manual reward draft usable after an import fails", async () => {
+    await renderManager();
+    vi.mocked(api.importReward).mockRejectedValue(new Error("API 503: Service unavailable"));
+    await userEvent.type(screen.getByLabelText("Amazon product link"), "https://www.amazon.com/dp/B000TEST");
+    await userEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't import that product (server error 503)");
+    expect(api.createReward).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Add reward" }));
+    expect(api.createReward).toHaveBeenCalledWith({ name: "Screen time", carrot_cost: 20, image_url: null });
+  });
+
   it("clears the import error when the link is edited again", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><RewardManager /></QueryClientProvider>);

@@ -76,6 +76,36 @@ class TestFetchProductInfo:
         product = product_import.fetch_product_info("https://www.amazon.com/dp/B000TEST")
         assert product.price == 42.50
 
+    @pytest.mark.parametrize(
+        ("secondary_price", "expected_price"),
+        [
+            ('<meta property="product:price:amount" content="25.75">', 25.75),
+            ('<meta property="product:price:amount" content="unavailable">', 1234.56),
+        ],
+        ids=["secondary-meta-tag", "formatted-page-price"],
+    )
+    def test_falls_back_when_primary_price_tag_is_invalid(
+        self, monkeypatch: pytest.MonkeyPatch, secondary_price: str, expected_price: float
+    ) -> None:
+        html = (
+            '<meta property="og:title" content="  Build Kit  ">'
+            '<meta property="og:price:amount" content="unavailable">'
+            f"{secondary_price}<p>$ 1,234.56</p><p>$9.99</p>"
+        )
+        monkeypatch.setattr(product_import.httpx, "get", _fake_get(html))
+
+        product = product_import.fetch_product_info("https://www.amazon.co.uk/dp/B000TEST")
+
+        assert product == product_import.ProductInfo(
+            name="Build Kit", price=expected_price, image_url=None
+        )
+
+    def test_rejects_a_page_with_a_price_but_no_title(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(product_import.httpx, "get", _fake_get("<p>$12.95</p>"))
+
+        with pytest.raises(product_import.ProductImportError, match="Couldn't find a product name and price"):
+            product_import.fetch_product_info("https://www.amazon.com/dp/B000TEST")
+
     def test_preserves_quotes_and_decodes_metadata_once(self, monkeypatch):
         html = """
         <meta content="Kid's Kit &amp; Tools" property="og:title">
@@ -173,11 +203,35 @@ class TestUrlValidation:
         with pytest.raises(product_import.ProductImportError, match="Couldn't resolve that link"):
             product_import.fetch_product_info("https://www.amazon.com/dp/B000TEST")
 
-    def test_rejects_redirect_response(self, monkeypatch):
+    def test_rejects_mixed_public_and_loopback_dns_results(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(
-            product_import.httpx,
-            "get",
-            _fake_get("", status_code=302, response_headers={"location": "https://evil.example.com/"}),
+            product_import.socket,
+            "getaddrinfo",
+            lambda *_: [
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 0)),
+                (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 0, 0, 0)),
+            ],
         )
+        self._assert_rejected_without_network_call(
+            monkeypatch, "https://www.amazon.com/dp/B000TEST", "Couldn't resolve that link"
+        )
+
+    def test_reports_dns_lookup_failure_without_fetching(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def unavailable_dns(*_: object) -> None:
+            raise socket.gaierror(socket.EAI_NONAME, "Hostname not found")
+
+        monkeypatch.setattr(product_import.socket, "getaddrinfo", unavailable_dns)
+        self._assert_rejected_without_network_call(
+            monkeypatch, "https://www.amazon.com/dp/B000TEST", "Couldn't resolve that link"
+        )
+
+    def test_rejects_redirect_response(self, monkeypatch):
+        def redirect(url: str, *, follow_redirects: bool, **_: object) -> httpx.Response:
+            assert follow_redirects is False
+            return httpx.Response(
+                302, headers={"location": "https://other.example/"}, request=httpx.Request("GET", url)
+            )
+
+        monkeypatch.setattr(product_import.httpx, "get", redirect)
         with pytest.raises(product_import.ProductImportError, match="redirected"):
             product_import.fetch_product_info("https://www.amazon.com/dp/B000TEST")
