@@ -167,6 +167,7 @@ class Task(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     schedule_mask: Mapped[int] = mapped_column(Integer, nullable=False, default=ALL_DAYS_MASK, server_default="127")
+    requires_approval: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
     completions: Mapped[list["TaskCompletion"]] = relationship(
@@ -196,7 +197,7 @@ class Task(Base):
 
 
 class TaskCompletion(Base):
-    """Records a single task completion for a specific child on a specific date."""
+    """Records a single task completion for a specific child on a specific date; 'pending' ones await a parent check and carry no carrots yet."""
 
     __tablename__ = "task_completions"
 
@@ -205,6 +206,7 @@ class TaskCompletion(Base):
     child_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("children.id", ondelete="CASCADE"), nullable=True)
     completion_date: Mapped[date] = mapped_column(Date, nullable=False)
     awarded_carrots: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    status: Mapped[str] = mapped_column(String, nullable=False, default="approved", server_default="approved")
     completed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
     task: Mapped["Task"] = relationship("Task", back_populates="completions")

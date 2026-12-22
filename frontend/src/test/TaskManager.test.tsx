@@ -6,8 +6,8 @@ import { TaskManager } from "@/components/TaskManager";
 import type { Task } from "@/lib/types";
 
 const tasks: Task[] = [
-  { id: 1, name: "Brush teeth", description: "Use toothpaste", routine: "morning", carrot_value: 1, estimated_minutes: 5, is_active: true, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6] },
-  { id: 2, name: "Make bed", description: null, routine: "morning", carrot_value: 1, estimated_minutes: null, is_active: false, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6] },
+  { id: 1, name: "Brush teeth", description: "Use toothpaste", routine: "morning", carrot_value: 1, estimated_minutes: 5, is_active: true, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6], requires_approval: false },
+  { id: 2, name: "Make bed", description: null, routine: "morning", carrot_value: 1, estimated_minutes: null, is_active: false, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6], requires_approval: false },
 ];
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -37,7 +37,7 @@ describe("TaskManager editing", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(fetchMock).toHaveBeenCalledWith("/api/tasks/1", expect.objectContaining({
       method: "PUT",
-      body: JSON.stringify({ name: "Brush teeth", description: null, routine: "morning", carrot_value: 1, estimated_minutes: 5, active_days: [0, 1, 2, 3, 4, 5, 6] }),
+      body: JSON.stringify({ name: "Brush teeth", description: null, routine: "morning", carrot_value: 1, estimated_minutes: 5, active_days: [0, 1, 2, 3, 4, 5, 6], requires_approval: false }),
     }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument());
   });
@@ -126,6 +126,32 @@ describe("TaskManager schedules", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     const [, options] = fetchMock.mock.calls.find(([url]) => url === "/api/tasks/1")!;
     expect(JSON.parse(options!.body as string).active_days).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe("TaskManager parent check", () => {
+  it("creates a task that needs a parent check and labels it in the list", async () => {
+    fetchMock.mockResolvedValue(Response.json([{ ...tasks[0], requires_approval: true }]));
+    renderManager();
+    expect(await screen.findByText("👀 Needs parent check", { selector: "p" })).toBeInTheDocument();
+    await userEvent.type(screen.getByPlaceholderText("Task name"), "Clean room");
+    await userEvent.click(screen.getAllByRole("checkbox", { name: /Needs parent check/ })[0]);
+    await userEvent.click(screen.getByRole("button", { name: "Add task" }));
+    const [, options] = fetchMock.mock.calls.find(([url, init]) => url === "/api/tasks" && init?.method === "POST")!;
+    expect(JSON.parse(options!.body as string)).toMatchObject({ name: "Clean room", requires_approval: true });
+  });
+
+  it("turns the parent check off when editing", async () => {
+    fetchMock.mockResolvedValue(Response.json([{ ...tasks[0], requires_approval: true }]));
+    renderManager();
+    await screen.findByText("Brush teeth");
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const checkbox = screen.getAllByRole("checkbox", { name: /Needs parent check/ })[1];
+    expect(checkbox).toBeChecked();
+    await userEvent.click(checkbox);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const [, options] = fetchMock.mock.calls.find(([url]) => url === "/api/tasks/1")!;
+    expect(JSON.parse(options!.body as string).requires_approval).toBe(false);
   });
 });
 

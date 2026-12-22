@@ -14,10 +14,15 @@ const task: Task = {
   is_active: true,
   sort_order: 0,
   created_at: "2026-09-25T00:00:00",
-  assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6],
+  assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6], requires_approval: false,
 };
 
 describe("TaskCard", () => {
+  it("shows a waiting state for a completion awaiting a parent check", () => {
+    render(<TaskCard task={task} isCompleted={false} awaitingApproval onToggle={vi.fn()} />);
+    expect(screen.getByText(/Waiting for a parent check/)).toBeInTheDocument();
+  });
+
   it("renders task name and description", () => {
     render(<TaskCard task={task} isCompleted={false} onToggle={vi.fn()} />);
     expect(screen.getByText("Brush teeth")).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import type { AchievementStatus, BonusChore, BonusChoreCreate, BonusChoreToggleResult, BonusChoreUpdate, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
+import type { AchievementStatus, ApprovalResult, BonusChore, BonusChoreCreate, BonusChoreToggleResult, BonusChoreUpdate, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, PendingCompletion, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -221,4 +221,19 @@ export function deleteBonusChore(id: number): Promise<void> {
 /** Complete or undo a bonus chore for a child, crediting or debiting carrots. */
 export function toggleBonusChore(id: number, childId: number): Promise<BonusChoreToggleResult> {
   return req(`/api/bonus-chores/${id}/toggle`, { method: "POST", body: JSON.stringify({ child_id: childId }) });
+}
+
+/** Return completions awaiting a parent check, oldest first. */
+export function fetchPendingCompletions(): Promise<PendingCompletion[]> {
+  return req("/api/completions/pending");
+}
+
+/** Approve a pending completion, crediting carrots; rejects with HTTP 409 if it was already resolved. */
+export function approveCompletion(id: number): Promise<ApprovalResult> {
+  return req(`/api/completions/${id}/approve`, { method: "POST" });
+}
+
+/** Reject a pending completion so the task is not done again; rejects with HTTP 409 if it was already resolved. */
+export function rejectCompletion(id: number): Promise<void> {
+  return req(`/api/completions/${id}/reject`, { method: "POST" });
 }

@@ -51,6 +51,7 @@ class TaskCreate(BaseModel):
     estimated_minutes: int | None = Field(default=None, ge=1, le=180)
     sort_order: int = 0
     active_days: ActiveDays = Field(default_factory=lambda: list(range(7)))
+    requires_approval: bool = False
 
 
 class TaskUpdate(BaseModel):
@@ -62,8 +63,9 @@ class TaskUpdate(BaseModel):
     is_active: bool | None = None
     sort_order: int | None = None
     active_days: ActiveDays | None = None
+    requires_approval: bool | None = None
 
-    @field_validator("name", "routine", "carrot_value", "is_active", "sort_order", "active_days")
+    @field_validator("name", "routine", "carrot_value", "is_active", "sort_order", "active_days", "requires_approval")
     @classmethod
     def _reject_explicit_null(
         cls: type["TaskUpdate"], v: str | int | bool | list[int] | None
@@ -92,6 +94,7 @@ class Task(BaseModel):
     created_at: datetime
     assigned_child_ids: list[int] = []
     active_days: list[int]
+    requires_approval: bool
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -117,9 +120,23 @@ class Completion(BaseModel):
     task_id: int
     child_id: int | None
     completion_date: date
+    status: Literal["pending", "approved"]
     completed_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class PendingCompletion(BaseModel):
+    """A completion awaiting a parent check, with the task details a parent needs to decide."""
+
+    id: int
+    task_id: int
+    task_name: str
+    routine: str
+    carrot_value: int
+    child_id: int
+    completion_date: date
+    completed_at: datetime
 
 
 class UnlockedAchievement(BaseModel):
@@ -135,6 +152,13 @@ class UnlockedAchievement(BaseModel):
 class ToggleResult(BaseModel):
     action: Literal["created", "deleted"]
     completion: Completion | None
+    newly_unlocked: list[UnlockedAchievement] = Field(default_factory=list)
+
+
+class ApprovalResult(BaseModel):
+    """An approved completion and any achievements its carrots unlocked."""
+
+    completion: Completion
     newly_unlocked: list[UnlockedAchievement] = Field(default_factory=list)
 
 

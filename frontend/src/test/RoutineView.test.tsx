@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RoutineView } from "@/components/RoutineView";
-import type { Child, ChildBalance, StreakSummary, Task, ToggleResult } from "@/lib/types";
+import type { Child, ChildBalance, Completion, StreakSummary, Task, ToggleResult } from "@/lib/types";
 import { deferred } from "./deferred";
 
 vi.mock("canvas-confetti", () => ({
@@ -44,8 +44,8 @@ vi.mock("@/lib/api", () => ({
 import * as api from "@/lib/api";
 
 const MORNING_TASKS: Task[] = [
-  { id: 1, name: "Brush teeth", description: null, routine: "morning", carrot_value: 1, estimated_minutes: null, is_active: true, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6] },
-  { id: 2, name: "Make your bed", description: null, routine: "morning", carrot_value: 2, estimated_minutes: null, is_active: true, sort_order: 1, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6] },
+  { id: 1, name: "Brush teeth", description: null, routine: "morning", carrot_value: 1, estimated_minutes: null, is_active: true, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6], requires_approval: false },
+  { id: 2, name: "Make your bed", description: null, routine: "morning", carrot_value: 2, estimated_minutes: null, is_active: true, sort_order: 1, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6], requires_approval: false },
 ];
 
 const CHILDREN: Child[] = [
@@ -84,7 +84,7 @@ describe("RoutineView", () => {
     vi.mocked(api.fetchCompletions).mockResolvedValue([]);
     vi.mocked(api.toggleCompletion).mockResolvedValue({
       action: "created",
-      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", completed_at: "" },
+      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", status: "approved", completed_at: "" },
       newly_unlocked: [],
     } as ToggleResult);
     vi.mocked(api.fetchBalance).mockResolvedValue({
@@ -213,7 +213,7 @@ describe("RoutineView", () => {
   it("can celebrate the final task after navigating to another date", async () => {
     navigation.searchParams.set("date", "2026-03-09");
     vi.mocked(api.fetchCompletions).mockImplementation(async (date) => [
-      { id: 1, task_id: 1, child_id: null, completion_date: date, completed_at: "" },
+      { id: 1, task_id: 1, child_id: null, completion_date: date, status: "approved", completed_at: "" },
     ]);
     const { rerender } = render(<RoutineView routine="morning" />, { wrapper: wrapper() });
     await screen.findByText(/1\/2 done/);
@@ -274,6 +274,28 @@ describe("RoutineView", () => {
     expect(api.toggleCompletion).not.toHaveBeenCalled();
   });
 
+  it("shows a completion awaiting a parent check as waiting, not done", async () => {
+    vi.mocked(api.fetchCompletions).mockResolvedValue([
+      { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", status: "pending", completed_at: "" },
+    ]);
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    expect(await screen.findByText(/Waiting for a parent check/)).toBeInTheDocument();
+    expect(screen.getByText(/0\/2 done/)).toBeInTheDocument();
+  });
+
+  it("does not celebrate when the final task goes to a parent check", async () => {
+    vi.mocked(api.fetchTasks).mockResolvedValue([{ ...MORNING_TASKS[0], requires_approval: true }]);
+    vi.mocked(api.toggleCompletion).mockResolvedValue({
+      action: "created",
+      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", status: "pending", completed_at: "" },
+      newly_unlocked: [],
+    });
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    await userEvent.click((await screen.findByText("Brush teeth")).closest("button")!);
+    await waitFor(() => expect(api.toggleCompletion).toHaveBeenCalled());
+    expect(screen.queryByText("Amazing job!")).not.toBeInTheDocument();
+  });
+
   it("renders all tasks fetched from the API", async () => {
     render(<RoutineView routine="morning" />, { wrapper: wrapper() });
     await screen.findByText("Brush teeth");
@@ -296,15 +318,15 @@ describe("RoutineView", () => {
     // First click: 1 of 2 done — no celebration yet
     vi.mocked(api.fetchCompletions)
       .mockResolvedValueOnce([]) // initial load
-      .mockResolvedValueOnce([{ id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", completed_at: "" }]) // after first toggle
+      .mockResolvedValueOnce([{ id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", status: "approved", completed_at: "" }]) // after first toggle
       .mockResolvedValue([
-        { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", completed_at: "" },
-        { id: 2, task_id: 2, child_id: null, completion_date: "2026-09-25", completed_at: "" },
+        { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", status: "approved", completed_at: "" },
+        { id: 2, task_id: 2, child_id: null, completion_date: "2026-09-25", status: "approved", completed_at: "" },
       ]); // after second toggle
 
     vi.mocked(api.toggleCompletion)
-      .mockResolvedValueOnce({ action: "created", completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", completed_at: "" }, newly_unlocked: [] })
-      .mockResolvedValueOnce({ action: "created", completion: { id: 2, task_id: 2, child_id: null, completion_date: "2026-09-25", completed_at: "" }, newly_unlocked: [] });
+      .mockResolvedValueOnce({ action: "created", completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", status: "approved", completed_at: "" }, newly_unlocked: [] })
+      .mockResolvedValueOnce({ action: "created", completion: { id: 2, task_id: 2, child_id: null, completion_date: "2026-09-25", status: "approved", completed_at: "" }, newly_unlocked: [] });
 
     render(<RoutineView routine="morning" />, { wrapper: wrapper() });
 
@@ -322,7 +344,7 @@ describe("RoutineView", () => {
   it("shows a single newly unlocked achievement overlay after a toggle", async () => {
     vi.mocked(api.toggleCompletion).mockResolvedValueOnce({
       action: "created",
-      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", completed_at: "" },
+      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", status: "approved", completed_at: "" },
       newly_unlocked: [
         { id: 1, name: "Early Bird", description: "Completed before 8am", icon: "🐦", unlocked_at: "" },
       ],
@@ -337,7 +359,7 @@ describe("RoutineView", () => {
   it("queues multiple simultaneous unlocks and shows them one at a time, advancing on dismiss", async () => {
     vi.mocked(api.toggleCompletion).mockResolvedValueOnce({
       action: "created",
-      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", completed_at: "" },
+      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", status: "approved", completed_at: "" },
       newly_unlocked: [
         { id: 1, name: "Early Bird", description: "Completed before 8am", icon: "🐦", unlocked_at: "" },
         { id: 2, name: "Streak Star", description: "5-day streak", icon: "⭐", unlocked_at: "" },
@@ -369,7 +391,7 @@ describe("RoutineView", () => {
     task.blur();
     await act(async () => result.resolve({
       action: "created",
-      completion: { id: 1, task_id: 1, child_id: null, completion_date: "", completed_at: "" },
+      completion: { id: 1, task_id: 1, child_id: null, completion_date: "", status: "approved", completed_at: "" },
       newly_unlocked: [
         { id: 1, name: "Early Bird", description: "", icon: "🐦", unlocked_at: "" },
       ],
@@ -389,7 +411,7 @@ describe("RoutineView", () => {
   it("updates historical completion without showing or queuing its unlock", async () => {
     const date = "2026-03-09";
     navigation.searchParams.set("date", date);
-    const completion = { id: 1, task_id: 1, child_id: null, completion_date: date, completed_at: "" };
+    const completion: Completion = { id: 1, task_id: 1, child_id: null, completion_date: date, status: "approved", completed_at: "" };
     vi.mocked(api.fetchCompletions).mockResolvedValueOnce([]).mockResolvedValueOnce([completion]);
     vi.mocked(api.toggleCompletion).mockResolvedValueOnce({
       action: "created",
@@ -424,7 +446,7 @@ describe("RoutineView", () => {
     await waitFor(() => expect(api.fetchCompletions).toHaveBeenCalledWith(expect.any(String), "morning", 2));
     await act(async () => result.resolve({
       action: "created",
-      completion: { id: 1, task_id: 1, child_id: 1, completion_date: "", completed_at: "" },
+      completion: { id: 1, task_id: 1, child_id: 1, completion_date: "", status: "approved", completed_at: "" },
       newly_unlocked: [
         { id: 1, name: "Early Bird", description: "", icon: "🐦", unlocked_at: "" },
       ],
@@ -437,7 +459,7 @@ describe("RoutineView", () => {
   it("does not replay an already-dismissed unlock on remount or re-render", async () => {
     vi.mocked(api.toggleCompletion).mockResolvedValueOnce({
       action: "created",
-      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", completed_at: "" },
+      completion: { id: 1, task_id: 1, child_id: null, completion_date: "2026-09-25", status: "approved", completed_at: "" },
       newly_unlocked: [
         { id: 1, name: "Early Bird", description: "Completed before 8am", icon: "🐦", unlocked_at: "" },
       ],
@@ -503,7 +525,7 @@ describe("RoutineView", () => {
     navigation.searchParams.set("date", "2026-03-09");
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(["completions", "2026-03-09", "morning", null], [
-      { id: 1, task_id: 1, child_id: null, completion_date: "2026-03-09", completed_at: "" },
+      { id: 1, task_id: 1, child_id: null, completion_date: "2026-03-09", status: "approved", completed_at: "" },
     ]);
     vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
     const completions = deferred<Awaited<ReturnType<typeof api.fetchCompletions>>>();

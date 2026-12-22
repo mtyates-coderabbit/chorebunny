@@ -8,10 +8,11 @@ interface Props {
   isCompleted: boolean;
   onToggle: MouseEventHandler<HTMLButtonElement>;
   isPending?: boolean;
+  awaitingApproval?: boolean;
 }
 
-/** Render a task's details and optional duration with a completion toggle. */
-export function TaskCard({ task, isCompleted, onToggle, isPending }: Props) {
+/** Render a task's details and optional duration with a completion toggle; awaitingApproval shows a done-but-unchecked state with dimmed carrots. */
+export function TaskCard({ task, isCompleted, onToggle, isPending, awaitingApproval }: Props) {
   return (
     <button
       onClick={onToggle}
@@ -19,7 +20,9 @@ export function TaskCard({ task, isCompleted, onToggle, isPending }: Props) {
       className={`w-full text-left rounded-2xl p-4 flex items-center gap-4 shadow-sm border-2 transition-all duration-300 active:scale-95 ${
         isCompleted
           ? "bg-green-100 border-green-300"
-          : "bg-white border-orange-100 hover:border-orange-300"
+          : awaitingApproval
+            ? "bg-amber-50 border-amber-300"
+            : "bg-white border-orange-100 hover:border-orange-300"
       } ${isPending ? "opacity-60" : ""}`}
     >
       {/* Checkbox */}
@@ -57,6 +60,9 @@ export function TaskCard({ task, isCompleted, onToggle, isPending }: Props) {
         )}
         {task.estimated_minutes && (
           <p className="text-xs text-gray-400 mt-0.5">~{task.estimated_minutes} min</p>
+        )}
+        {awaitingApproval && (
+          <p className="text-xs font-semibold text-amber-600 mt-0.5">⏳ Waiting for a parent check</p>
         )}
       </div>
 

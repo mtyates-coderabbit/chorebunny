@@ -79,7 +79,8 @@ export function RoutineView({ routine }: Props) {
   const { data: balance } = useBalance(activeChildId ?? undefined);
   const { data: streak, isError: streakError } = useStreaks(routine, activeChildId ?? undefined);
 
-  const completedIds = new Set(completions.map((c) => c.task_id));
+  const completedIds = new Set(completions.filter((c) => c.status === "approved").map((c) => c.task_id));
+  const awaitingIds = new Set(completions.filter((c) => c.status === "pending").map((c) => c.task_id));
   const completedCount = tasks.filter((t) => completedIds.has(t.id)).length;
   const totalCount = tasks.length;
   const percent = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
@@ -91,14 +92,15 @@ export function RoutineView({ routine }: Props) {
   const isLoading = !childrenLoaded || tasksLoading || completionsLoading;
 
   const handleToggle = (taskId: number, opener: HTMLButtonElement) => {
-    const wasCompleted = completedIds.has(taskId);
+    const wasCompleted = completedIds.has(taskId) || awaitingIds.has(taskId);
     toggle.mutate(
       { taskId },
       {
         onSuccess: (data) => {
           // The request still updates completions if the family switches children while it is pending.
           if (selectedChildRef.current !== activeChildId) return;
-          if (!wasCompleted && completedCount + 1 === totalCount && celebratedDate !== date) {
+          const approved = data.completion?.status !== "pending";
+          if (!wasCompleted && approved && completedCount + 1 === totalCount && celebratedDate !== date) {
             setOverlayOpener(opener);
             setCelebratedDate(date);
             setShowCelebrationDate(date);
@@ -319,6 +321,7 @@ export function RoutineView({ routine }: Props) {
               key={task.id}
               task={task}
               isCompleted={completedIds.has(task.id)}
+              awaitingApproval={awaitingIds.has(task.id)}
               onToggle={(event) => handleToggle(task.id, event.currentTarget)}
               isPending={toggle.isPending}
             />

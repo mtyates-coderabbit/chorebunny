@@ -10,6 +10,7 @@ export interface Task {
   created_at: string;
   assigned_child_ids: number[];
   active_days: number[];
+  requires_approval: boolean;
 }
 
 export interface Child {
@@ -37,6 +38,19 @@ export interface Completion {
   task_id: number;
   child_id: number | null;
   completion_date: string;
+  status: "pending" | "approved";
+  completed_at: string;
+}
+
+/** A completion awaiting a parent check, with the task details needed to decide. */
+export interface PendingCompletion {
+  id: number;
+  task_id: number;
+  task_name: string;
+  routine: "morning" | "evening";
+  carrot_value: number;
+  child_id: number;
+  completion_date: string;
   completed_at: string;
 }
 
@@ -51,6 +65,11 @@ export interface UnlockedAchievement {
 export interface ToggleResult {
   action: "created" | "deleted";
   completion: Completion | null;
+  newly_unlocked: UnlockedAchievement[];
+}
+
+export interface ApprovalResult {
+  completion: Completion;
   newly_unlocked: UnlockedAchievement[];
 }
 
@@ -77,6 +96,7 @@ export interface TaskCreate {
   estimated_minutes?: number;
   sort_order?: number;
   active_days?: number[];
+  requires_approval?: boolean;
 }
 
 export interface TaskUpdate {
@@ -88,6 +108,7 @@ export interface TaskUpdate {
   is_active?: boolean;
   sort_order?: number;
   active_days?: number[];
+  requires_approval?: boolean;
 }
 
 export interface TaskAssignmentUpdate {
