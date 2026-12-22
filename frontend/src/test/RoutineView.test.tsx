@@ -1,5 +1,5 @@
 import "./mockDialog";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -19,6 +19,7 @@ const navigation = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => navigation.router,
   useSearchParams: () => navigation.searchParams,
+  usePathname: () => "/morning",
 }));
 
 // Mock the API module
@@ -229,6 +230,15 @@ describe("RoutineView", () => {
     await userEvent.click(screen.getByText("Make your bed"));
     await waitFor(() => expect(api.toggleCompletion).toHaveBeenCalledTimes(3));
     expect(screen.queryByText("Amazing job!")).not.toBeInTheDocument();
+  });
+
+  it("shows the shared navigation with Routines current alongside the routine toggle", async () => {
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    await screen.findByText("Brush teeth");
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Routines" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/tasks");
+    expect(screen.getByRole("link", { name: /Switch to evening/ })).toHaveAttribute("href", expect.stringMatching(/^\/evening\?date=/));
   });
 
   it("renders the routine heading", async () => {
