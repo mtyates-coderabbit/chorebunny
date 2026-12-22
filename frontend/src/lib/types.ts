@@ -219,3 +219,14 @@ export interface AchievementStatus {
   unlocked: boolean;
   unlocked_at: string | null;
 }
+
+export interface ParentLockStatus {
+  pin_set: boolean;
+  unlocked: boolean;
+  unlocked_until: string | null;
+  locked_until: string | null;
+}
+
+export interface ParentUnlockResult {
+  unlocked_until: string;
+}

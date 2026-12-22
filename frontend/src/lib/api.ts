@@ -1,4 +1,4 @@
-import type { AchievementStatus, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
+import type { AchievementStatus, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, ParentLockStatus, ParentUnlockResult, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -195,4 +195,35 @@ export function fetchStreaks(routine?: string, childId?: number): Promise<Streak
   if (routine) params.set("routine", routine);
   if (childId !== undefined) params.set("child_id", String(childId));
   return req(`/api/streaks?${params}`);
+}
+
+/** Return whether a parent PIN is set and whether this browser holds a valid unlock. */
+export function fetchParentLock(): Promise<ParentLockStatus> {
+  return req("/api/parent-lock");
+}
+
+/** Exchange the parent PIN for an unlock stored as an HttpOnly cookie; rejects with HTTP 403 for a wrong PIN and 429 during lockout. */
+export function unlockParent(pin: string): Promise<ParentUnlockResult> {
+  return req("/api/parent-lock/unlock", { method: "POST", body: JSON.stringify({ pin }) });
+}
+
+/** Revoke every parent unlock and clear this browser's unlock cookie. */
+export function lockParent(): Promise<void> {
+  return req("/api/parent-lock/lock", { method: "POST" });
+}
+
+/** Set or change the parent PIN (currentPin required when one is set) and keep this browser unlocked; rejects with HTTP 403 for a wrong current PIN. */
+export function setParentPin(newPin: string, currentPin?: string): Promise<ParentUnlockResult> {
+  return req("/api/parent-lock/pin", { method: "PUT", body: JSON.stringify({ new_pin: newPin, current_pin: currentPin }) });
+}
+
+/** Remove the parent PIN after verifying the current one; rejects with HTTP 403 for a wrong PIN. */
+export function clearParentPin(currentPin: string): Promise<void> {
+  return req("/api/parent-lock/pin", { method: "DELETE", body: JSON.stringify({ current_pin: currentPin }) });
+}
+
+/** Return the HTTP status carried by an error thrown from these API helpers, if any. */
+export function apiErrorStatus(error: unknown): number | undefined {
+  const match = error instanceof Error ? /^API (\d{3})/.exec(error.message) : null;
+  return match ? Number(match[1]) : undefined;
 }

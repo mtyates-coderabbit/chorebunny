@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { AdminDashboardTabs } from "@/components/AdminDashboardTabs";
 import { ChoreBunnyLogo } from "@/components/ChoreBunnyLogo";
+import { ParentGate } from "@/components/ParentGate";
+import { ParentPinSettings } from "@/components/ParentPinSettings";
 import { ReminderSettings } from "@/components/ReminderSettings";
 
-/** Render task management with links to routines and metrics. */
+/** Render task management with links to routines and metrics, behind the parent PIN when one is set. */
 export default function TasksPage() {
   return (
     <div className="min-h-screen" style={{ background: "#FFF8F0" }}>
@@ -24,8 +26,11 @@ export default function TasksPage() {
           </Link>
         </div>
       </div>
-      <AdminDashboardTabs />
-      <ReminderSettings />
+      <ParentGate>
+        <AdminDashboardTabs />
+        <ReminderSettings />
+        <ParentPinSettings />
+      </ParentGate>
     </div>
   );
 }

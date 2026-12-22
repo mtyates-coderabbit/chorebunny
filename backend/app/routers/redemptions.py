@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app import crud, schemas
 from app.database import get_db
+from app.parent_lock import ParentOnly
 
 router = APIRouter(prefix="/redemptions", tags=["redemptions"])
 
@@ -46,7 +47,7 @@ def create_redemption(
     return result
 
 
-@router.post("/{request_id}/approve", response_model=schemas.RedemptionRequest)
+@router.post("/{request_id}/approve", response_model=schemas.RedemptionRequest, dependencies=[ParentOnly])
 def approve_redemption(request_id: int, db: Session = Depends(get_db)) -> schemas.RedemptionRequest:
     """Approve a pending request and deduct its cost; 409 if already resolved or the balance no longer covers it."""
     result = crud.resolve_redemption_request(db, request_id, approve=True)
@@ -56,7 +57,7 @@ def approve_redemption(request_id: int, db: Session = Depends(get_db)) -> schema
     return result
 
 
-@router.post("/{request_id}/deny", response_model=schemas.RedemptionRequest)
+@router.post("/{request_id}/deny", response_model=schemas.RedemptionRequest, dependencies=[ParentOnly])
 def deny_redemption(request_id: int, db: Session = Depends(get_db)) -> schemas.RedemptionRequest:
     """Deny a pending request without deducting carrots; 409 if already resolved."""
     result = crud.resolve_redemption_request(db, request_id, approve=False)

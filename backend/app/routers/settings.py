@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app import crud, schemas
 from app.database import get_db
+from app.parent_lock import ParentOnly
 from app.reminders import reschedule_escalation, reschedule_reminder
 
 router = APIRouter(tags=["settings"])
@@ -17,7 +18,7 @@ def get_settings(db: Session = Depends(get_db)):
     return crud.get_settings(db)
 
 
-@router.put("/settings", response_model=schemas.Settings)
+@router.put("/settings", response_model=schemas.Settings, dependencies=[ParentOnly])
 def update_settings(data: schemas.SettingsUpdate, db: Session = Depends(get_db)):
     """Update one or more settings; omitted fields are unchanged; a touched reminder time or escalation window reschedules its push jobs immediately."""
     with _settings_lock:

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app import crud, schemas
 from app.database import get_db
+from app.parent_lock import ParentOnly
 
 router = APIRouter(prefix="/children", tags=["children"])
 
@@ -15,13 +16,13 @@ def list_children(db: Session = Depends(get_db)) -> list[schemas.Child]:
     return crud.get_children(db)
 
 
-@router.post("", response_model=schemas.Child, status_code=201)
+@router.post("", response_model=schemas.Child, status_code=201, dependencies=[ParentOnly])
 def create_child(data: schemas.ChildCreate, db: Session = Depends(get_db)) -> schemas.Child:
     """Create a new child profile."""
     return crud.create_child(db, data)
 
 
-@router.put("/{child_id}", response_model=schemas.Child)
+@router.put("/{child_id}", response_model=schemas.Child, dependencies=[ParentOnly])
 def update_child(child_id: int, data: schemas.ChildUpdate, db: Session = Depends(get_db)) -> schemas.Child:
     """Persist supplied name, avatar, or color fields and return the child, preserving omitted fields; raise HTTPException(404) if missing."""
     child = crud.update_child(db, child_id, data)
@@ -30,7 +31,7 @@ def update_child(child_id: int, data: schemas.ChildUpdate, db: Session = Depends
     return child
 
 
-@router.delete("/{child_id}", status_code=204)
+@router.delete("/{child_id}", status_code=204, dependencies=[ParentOnly])
 def delete_child(child_id: int, db: Session = Depends(get_db)) -> None:
     """Delete a child profile and cascade-delete all their completions; raise HTTPException(404) if the child is missing."""
     if not crud.delete_child(db, child_id):

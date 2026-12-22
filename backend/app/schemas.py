@@ -402,3 +402,41 @@ class Goal(BaseModel):
     completed_at: datetime | None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+ParentPin = Annotated[str, Field(pattern=r"^\d{4,6}$")]
+
+
+class ParentLockStatus(BaseModel):
+    """Whether a parent PIN is set, whether the caller is unlocked, and any active lockout; never includes the PIN hash."""
+
+    pin_set: bool
+    unlocked: bool
+    unlocked_until: datetime | None = None
+    locked_until: datetime | None = None
+
+
+class ParentUnlockRequest(BaseModel):
+    """A PIN attempt to unlock parent-only actions."""
+
+    pin: ParentPin
+
+
+class ParentPinUpdate(BaseModel):
+    """Set a new PIN; current_pin is required when a PIN is already set."""
+
+    new_pin: ParentPin
+    current_pin: ParentPin | None = None
+
+
+class ParentPinClear(BaseModel):
+    """Remove the PIN by proving the current one."""
+
+    current_pin: ParentPin
+
+
+class ParentUnlockResult(BaseModel):
+    """An unlock token for the BFF to store as an HttpOnly cookie, and when it expires."""
+
+    token: str
+    unlocked_until: datetime

@@ -140,6 +140,68 @@ describe("authorized API proxy", () => {
     expect(upstream).toHaveBeenCalled();
   });
 
+  it.each(["/api/parent-lock", "/api/parent-lock/unlock", "/api/parent-lock/lock", "/api/parent-lock/pin"])("allows parent lock routes: %s", async (path) => {
+    expect((await GET(request(path))).status).toBe(200);
+    expect(String(upstream.mock.calls[0][0])).toBe(`https://backend.example${path}`);
+  });
+
+  it.each(["/api/parent-lock/", "/api/parent-lock/pin/extra", "/api/parent-lock/unlocked", "/api/parent-lock/1"])("rejects other parent lock paths: %s", async (path) => {
+    expect((await GET(request(path))).status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("forwards the parent unlock cookie as a header and nothing else from cookies", async () => {
+    await GET(request("/api/tasks", { headers: { cookie: "other=1; cb_parent_unlock=123.abc; more=2" } }));
+    expect(upstream.mock.calls[0][1].headers).toEqual({
+      "Content-Type": "application/json", "X-Api-Key": "server-secret", "X-Parent-Unlock": "123.abc",
+    });
+  });
+
+  it.each([
+    ["POST", POST, "/api/parent-lock/unlock"],
+    ["PUT", PUT, "/api/parent-lock/pin"],
+  ] as const)("moves the token from a successful %s %s into an HttpOnly cookie", async (method, handler, path) => {
+    const unlockedUntil = new Date(Date.now() + 20 * 60_000).toISOString();
+    upstream.mockResolvedValue(Response.json({ token: "999.sig", unlocked_until: unlockedUntil }));
+    const response = await handler(request(path, { method, body: '{"pin":"1234"}', headers: { origin: "https://chores.example" } }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ unlocked_until: unlockedUntil });
+    const cookie = response.headers.get("set-cookie") ?? "";
+    expect(cookie).toMatch(/^cb_parent_unlock=999\.sig; Path=\/api; HttpOnly; SameSite=Strict; Max-Age=1(19[0-9]|200); Secure$/);
+  });
+
+  it("passes failed unlock attempts through without setting a cookie", async () => {
+    upstream.mockResolvedValue(Response.json({ detail: "Wrong PIN" }, { status: 403 }));
+    const response = await POST(request("/api/parent-lock/unlock", { method: "POST", body: '{"pin":"0000"}', headers: { origin: "https://chores.example" } }));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ detail: "Wrong PIN" });
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
+  it.each([204, 403])("clears the unlock cookie on lock even when the backend returns %s", async (status) => {
+    upstream.mockResolvedValue(new Response(null, { status }));
+    const response = await POST(request("/api/parent-lock/lock", { method: "POST", headers: { origin: "https://chores.example", cookie: "cb_parent_unlock=old" } }));
+    expect(response.status).toBe(status);
+    expect(response.headers.get("set-cookie")).toMatch(/^cb_parent_unlock=; .*Max-Age=0/);
+  });
+
+  it("clears the unlock cookie only after the PIN is actually removed", async () => {
+    upstream.mockResolvedValue(new Response(null, { status: 204 }));
+    const cleared = await DELETE(request("/api/parent-lock/pin", { method: "DELETE", body: "{}", headers: { origin: "https://chores.example" } }));
+    expect(cleared.headers.get("set-cookie")).toMatch(/Max-Age=0/);
+    upstream.mockResolvedValue(Response.json({ detail: "Wrong PIN" }, { status: 403 }));
+    const rejected = await DELETE(request("/api/parent-lock/pin", { method: "DELETE", body: "{}", headers: { origin: "https://chores.example" } }));
+    expect(rejected.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("omits Secure on plain-http local development", async () => {
+    upstream.mockResolvedValue(Response.json({ token: "1.s", unlocked_until: new Date(Date.now() + 60_000).toISOString() }));
+    const response = await POST(new Request("http://localhost:3000/api/parent-lock/unlock", {
+      method: "POST", body: "{}", headers: { authorization, host: "localhost:3000", origin: "http://localhost:3000" },
+    }));
+    expect(response.headers.get("set-cookie")).not.toContain("Secure");
+  });
+
   it.each(["/api/redemptions", "/api/redemptions/1/approve", "/api/redemptions/1/deny"])("forwards redemption writes: %s", async (path) => {
     const response = await POST(request(path, { method: "POST", headers: { origin: "https://chores.example" }, body: "{}" }));
     expect(response.status).toBe(200);
