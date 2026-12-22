@@ -4,9 +4,16 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app import crud, models, schemas
+from app.config import settings
 from app.database import get_db
 
 router = APIRouter(prefix="/push", tags=["push"])
+
+
+@router.get("/vapid-public-key", response_model=schemas.VapidPublicKey)
+def vapid_public_key() -> schemas.VapidPublicKey:
+    """Return the VAPID application server key browsers subscribe with, or None when push isn't configured."""
+    return schemas.VapidPublicKey(public_key=settings.vapid_public_key or None)
 
 
 @router.post("/subscribe", response_model=schemas.PushSubscription)

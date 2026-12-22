@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PushOptIn } from "@/components/PushOptIn";
 import { useSettings, useSettingsMutation } from "@/hooks/useSettings";
 
 type TimeField = "morning_reminder_time" | "evening_reminder_time";
@@ -145,6 +146,7 @@ export function ReminderSettings() {
           </p>
         )}
       </div>
+      <PushOptIn />
     </div>
   );
 }

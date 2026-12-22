@@ -200,3 +200,27 @@ def test_registration_returns_its_snapshot_after_an_unsubscribe(db, monkeypatch)
     assert returned.id == existing.id
     assert returned.child_id is None
     assert crud.get_push_subscriptions(db) == []
+
+
+class TestVapidPublicKey:
+    def test_returns_configured_key(self, client, monkeypatch):
+        monkeypatch.setattr("app.config.settings.vapid_public_key", "BPublicKey_abc-123")
+        res = client.get("/api/push/vapid-public-key")
+        assert res.status_code == 200
+        assert res.json() == {"public_key": "BPublicKey_abc-123"}
+
+    @pytest.mark.parametrize("value", [None, ""])
+    def test_returns_none_when_not_configured(self, client, monkeypatch, value):
+        monkeypatch.setattr("app.config.settings.vapid_public_key", value)
+        res = client.get("/api/push/vapid-public-key")
+        assert res.status_code == 200
+        assert res.json() == {"public_key": None}
+
+    def test_never_exposes_private_key(self, client, monkeypatch):
+        monkeypatch.setattr("app.config.settings.vapid_public_key", "public")
+        monkeypatch.setattr("app.config.settings.vapid_private_key", "private-secret")
+        assert "private-secret" not in client.get("/api/push/vapid-public-key").text
+
+    def test_requires_api_key(self, client):
+        res = client.get("/api/push/vapid-public-key", headers={"X-Api-Key": "wrong"})
+        assert res.status_code == 401

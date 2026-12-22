@@ -219,3 +219,12 @@ export interface AchievementStatus {
   unlocked: boolean;
   unlocked_at: string | null;
 }
+
+export interface VapidPublicKey {
+  public_key: string | null;
+}
+
+export interface PushSubscriptionCreate {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+}
