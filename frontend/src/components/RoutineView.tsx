@@ -15,6 +15,7 @@ import { AchievementUnlockOverlay } from "./AchievementUnlockOverlay";
 import { CarrotCounter } from "./CarrotCounter";
 import { CelebrationOverlay } from "./CelebrationOverlay";
 import { ChoreBunnyLogo } from "./ChoreBunnyLogo";
+import { NavBar } from "./NavBar";
 import { RabbitMascot } from "./RabbitMascot";
 import { GoalsPanel } from "./GoalsPanel";
 import { RewardsPanel } from "./RewardsPanel";
@@ -135,41 +136,14 @@ export function RoutineView({ routine }: Props) {
 
       {/* Header */}
       <header className="px-5 pt-5 pb-2 flex flex-col items-center text-center">
-        <div className="flex gap-2 self-end mb-3">
+        <div className="w-full flex flex-col-reverse items-center gap-2 mb-3 sm:flex-row sm:justify-between">
           <Link
             href={`/${other}?date=${date}`}
-            className="text-sm font-semibold text-orange-400 hover:text-orange-600 bg-white rounded-xl px-3 py-2 shadow-sm border border-orange-100"
+            className="flex items-center min-h-11 text-sm font-semibold text-orange-500 hover:text-orange-600 bg-white rounded-xl px-3 py-2 shadow-sm border border-orange-100"
           >
-            {other === "morning" ? "☀️" : "🌙"} {other}
+            {other === "morning" ? "☀️" : "🌙"} Switch to {other}
           </Link>
-          <Link
-            href="/tasks"
-            aria-label="Task settings"
-            className="text-sm font-semibold text-gray-400 hover:text-gray-600 bg-white rounded-xl px-3 py-2 shadow-sm border border-gray-100"
-          >
-            ⚙️
-          </Link>
-          <Link
-            href="/metrics"
-            aria-label="Metrics"
-            className="text-sm font-semibold text-gray-400 hover:text-gray-600 bg-white rounded-xl px-3 py-2 shadow-sm border border-gray-100"
-          >
-            📊
-          </Link>
-          <Link
-            href="/weekly"
-            aria-label="Weekly summary"
-            className="text-sm font-semibold text-gray-400 hover:text-gray-600 bg-white rounded-xl px-3 py-2 shadow-sm border border-gray-100"
-          >
-            📅
-          </Link>
-          <Link
-            href="/achievements"
-            aria-label="Achievements"
-            className="text-sm font-semibold text-gray-400 hover:text-gray-600 bg-white rounded-xl px-3 py-2 shadow-sm border border-gray-100"
-          >
-            🏅
-          </Link>
+          <NavBar />
         </div>
         <ChoreBunnyLogo size="lg" />
         <h1 className="text-2xl font-extrabold text-gray-800 capitalize mt-3">
