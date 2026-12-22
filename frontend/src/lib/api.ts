@@ -1,4 +1,4 @@
-import type { AchievementStatus, ApprovalResult, BonusChore, BonusChoreCreate, BonusChoreToggleResult, BonusChoreUpdate, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, PendingCompletion, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
+import type { AchievementStatus, ApprovalResult, BonusChore, BonusChoreCreate, BonusChoreToggleResult, BonusChoreUpdate, CarrotAdjustment, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, PendingCompletion, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -236,4 +236,14 @@ export function approveCompletion(id: number): Promise<ApprovalResult> {
 /** Reject a pending completion so the task is not done again; rejects with HTTP 409 if it was already resolved. */
 export function rejectCompletion(id: number): Promise<void> {
   return req(`/api/completions/${id}/reject`, { method: "POST" });
+}
+
+/** Return a child's most recent manual carrot adjustments, newest first. */
+export function fetchAdjustments(childId: number, limit = 5): Promise<CarrotAdjustment[]> {
+  return req(`/api/children/${childId}/adjustments?limit=${limit}`);
+}
+
+/** Add (positive) or deduct (negative) carrots with a reason; rejects with HTTP 409 if a deduction exceeds the balance. */
+export function createAdjustment(childId: number, amount: number, reason: string): Promise<CarrotAdjustment> {
+  return req(`/api/children/${childId}/adjustments`, { method: "POST", body: JSON.stringify({ amount, reason }) });
 }

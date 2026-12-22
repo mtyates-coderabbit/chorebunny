@@ -140,6 +140,21 @@ describe("authorized API proxy", () => {
     expect(upstream).toHaveBeenCalled();
   });
 
+  it("forwards child carrot adjustment reads and writes", async () => {
+    expect((await GET(request("/api/children/1/adjustments?limit=5"))).status).toBe(200);
+    const response = await POST(request("/api/children/1/adjustments", {
+      method: "POST", headers: { origin: "https://chores.example" }, body: '{"amount":-3,"reason":"x"}',
+    }));
+    expect(response.status).toBe(200);
+    expect(String(upstream.mock.calls[0][0])).toBe("https://backend.example/api/children/1/adjustments?limit=5");
+    expect(upstream.mock.calls[1][1]).toMatchObject({ method: "POST", body: '{"amount":-3,"reason":"x"}' });
+  });
+
+  it.each(["/api/children/abc/adjustments", "/api/children/1/adjustments/2", "/api/children/adjustments"])("rejects malformed adjustment paths: %s", async (path) => {
+    expect((await GET(request(path))).status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it.each(["/api/completions/pending", "/api/completions/1/approve", "/api/completions/1/reject"])("forwards completion approval routes: %s", async (path) => {
     const response = await POST(request(path, { method: "POST", headers: { origin: "https://chores.example" }, body: "{}" }));
     expect(response.status).toBe(200);

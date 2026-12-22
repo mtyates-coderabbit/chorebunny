@@ -486,3 +486,30 @@ class BonusChoreToggleResult(BaseModel):
 
     action: Literal["created", "deleted"]
     newly_unlocked: list[UnlockedAchievement] = Field(default_factory=list)
+
+
+class CarrotAdjustmentCreate(BaseModel):
+    """A signed, non-zero carrot change with a short required reason."""
+
+    amount: int = Field(ge=-1000, le=1000)
+    reason: str = Field(pattern=r"\S", max_length=100)
+
+    @field_validator("amount")
+    @classmethod
+    def _reject_zero(cls: type["CarrotAdjustmentCreate"], v: int) -> int:
+        """Reject a zero adjustment, which would only add noise to the ledger."""
+        if v == 0:
+            raise ValueError("must not be zero")
+        return v
+
+
+class CarrotAdjustment(BaseModel):
+    """A ledger entry for a parent's manual carrot adjustment."""
+
+    id: int
+    child_id: int
+    amount: int
+    reason: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

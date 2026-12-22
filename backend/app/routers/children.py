@@ -1,6 +1,6 @@
 """CRUD endpoints for child profiles."""
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from app import crud, schemas
@@ -44,3 +44,27 @@ def get_balance(child_id: int, db: Session = Depends(get_db)) -> schemas.ChildBa
     if balance is None:
         raise HTTPException(status_code=404, detail="Child not found")
     return balance
+
+
+@router.get("/{child_id}/adjustments", response_model=list[schemas.CarrotAdjustment])
+def list_adjustments(
+    child_id: int, limit: int = Query(default=10, ge=1, le=100), db: Session = Depends(get_db)
+) -> list[schemas.CarrotAdjustment]:
+    """Return the child's most recent manual carrot adjustments, newest first; raise HTTPException(404) if the child is missing."""
+    adjustments = crud.get_carrot_adjustments(db, child_id, limit)
+    if adjustments is None:
+        raise HTTPException(status_code=404, detail="Child not found")
+    return adjustments
+
+
+@router.post("/{child_id}/adjustments", response_model=schemas.CarrotAdjustment, status_code=201)
+def create_adjustment(
+    child_id: int, data: schemas.CarrotAdjustmentCreate, db: Session = Depends(get_db)
+) -> schemas.CarrotAdjustment:
+    """Add or deduct carrots with a reason; 404 if the child is missing, 409 if a deduction exceeds the balance."""
+    result = crud.create_carrot_adjustment(db, child_id, data)
+    if result == "child_not_found":
+        raise HTTPException(status_code=404, detail="Child not found")
+    if result == "insufficient_balance":
+        raise HTTPException(status_code=409, detail="That deduction would take the balance below zero")
+    return result
