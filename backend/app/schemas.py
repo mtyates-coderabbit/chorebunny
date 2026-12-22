@@ -378,6 +378,12 @@ class PushSubscriptionDelete(BaseModel):
     endpoint: str = Field(min_length=1)
 
 
+class VapidPublicKey(BaseModel):
+    """The server's VAPID public key (base64url) for browser push subscriptions; None when push isn't configured."""
+
+    public_key: str | None
+
+
 class PushSubscription(BaseModel):
     """Push subscription returned from the API."""
 

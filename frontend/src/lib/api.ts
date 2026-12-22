@@ -1,4 +1,4 @@
-import type { AchievementStatus, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
+import type { AchievementStatus, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, PushSubscriptionCreate, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult, VapidPublicKey } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -195,4 +195,19 @@ export function fetchStreaks(routine?: string, childId?: number): Promise<Streak
   if (routine) params.set("routine", routine);
   if (childId !== undefined) params.set("child_id", String(childId));
   return req(`/api/streaks?${params}`);
+}
+
+/** Return the server's VAPID public key; public_key is null when push isn't configured. */
+export function fetchVapidPublicKey(): Promise<VapidPublicKey> {
+  return req("/api/push/vapid-public-key");
+}
+
+/** Register this device's push subscription; re-registering the same endpoint updates it. */
+export function savePushSubscription(data: PushSubscriptionCreate): Promise<void> {
+  return req("/api/push/subscribe", { method: "POST", body: JSON.stringify(data) });
+}
+
+/** Remove this device's push subscription; rejects with HTTP 404 if the server doesn't know the endpoint. */
+export function deletePushSubscription(endpoint: string): Promise<void> {
+  return req("/api/push/subscribe", { method: "DELETE", body: JSON.stringify({ endpoint }) });
 }

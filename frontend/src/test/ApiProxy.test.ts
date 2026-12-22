@@ -145,6 +145,24 @@ describe("authorized API proxy", () => {
     expect(response.status).toBe(200);
     expect(String(upstream.mock.calls[0][0])).toBe(`https://backend.example${path}`);
   });
+
+  it("allows reading the VAPID public key", async () => {
+    const response = await GET(request("/api/push/vapid-public-key"));
+    expect(response.status).toBe(200);
+    expect(String(upstream.mock.calls[0][0])).toBe("https://backend.example/api/push/vapid-public-key");
+  });
+
+  it.each([["POST", POST], ["DELETE", DELETE]] as const)("forwards push subscription %s", async (method, handler) => {
+    const response = await handler(request("/api/push/subscribe", { method, headers: { origin: "https://chores.example" }, body: "{}" }));
+    expect(response.status).toBe(200);
+    expect(String(upstream.mock.calls[0][0])).toBe("https://backend.example/api/push/subscribe");
+    expect(upstream.mock.calls[0][1]).toMatchObject({ method });
+  });
+
+  it.each(["/api/push", "/api/push/subscribe/extra", "/api/push/vapid-private-key", "/api/push/send"])("rejects other push paths: %s", async (path) => {
+    expect((await GET(request(path))).status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
 });
 
 it("challenges page navigation and permits the configured login", () => {

@@ -8,6 +8,9 @@ import type { Settings } from "@/lib/types";
 vi.mock("@/lib/api", () => ({
   fetchSettings: vi.fn(),
   updateSettings: vi.fn(),
+  fetchVapidPublicKey: vi.fn(),
+  savePushSubscription: vi.fn(),
+  deletePushSubscription: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -35,6 +38,12 @@ beforeEach(() => {
 });
 
 describe("ReminderSettings", () => {
+  it("shows the per-device reminders control alongside the routine reminders", async () => {
+    await renderSettings();
+    expect(screen.getByRole("region", { name: "📱 Reminders on this device" })).toBeInTheDocument();
+    expect(await screen.findByText(/available in the installed\/production app/)).toBeInTheDocument();
+  });
+
   it("renders empty reminder fields by default", async () => {
     await renderSettings();
     expect(screen.getByLabelText("Morning routine reminder")).toHaveValue("");
