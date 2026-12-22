@@ -635,6 +635,66 @@ describe("RoutineView", () => {
     expect(api.requestRedemption).toHaveBeenLastCalledWith(2, 1);
   });
 
+  it.each(["morning", "evening"] as const)("auto-selects the only child on the %s routine", async (routine) => {
+    vi.mocked(api.fetchChildren).mockResolvedValue([CHILDREN[0]]);
+    render(<RoutineView routine={routine} />, { wrapper: wrapper() });
+    await screen.findByText("Brush teeth");
+    expect(screen.queryByText("Select a child to start")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Alice/, pressed: true })).toBeInTheDocument();
+    expect(api.fetchCompletions).toHaveBeenCalledWith(expect.any(String), routine, 1);
+  });
+
+  it.each(["morning", "evening"] as const)("asks for a child on the %s routine when several exist and none is remembered", async (routine) => {
+    vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
+    render(<RoutineView routine={routine} />, { wrapper: wrapper() });
+    expect(await screen.findByText("Select a child to start")).toBeInTheDocument();
+    expect(screen.queryByText("Brush teeth")).not.toBeInTheDocument();
+    expect(api.fetchCompletions).not.toHaveBeenCalled();
+  });
+
+  it.each(["morning", "evening"] as const)("shows household tasks on the %s routine when there are no children", async (routine) => {
+    render(<RoutineView routine={routine} />, { wrapper: wrapper() });
+    await screen.findByText("Brush teeth");
+    expect(screen.queryByText("Select a child to start")).not.toBeInTheDocument();
+    expect(api.fetchCompletions).toHaveBeenCalledWith(expect.any(String), routine, undefined);
+  });
+
+  it("remembers the selected child across a remount and when switching routines", async () => {
+    vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
+    const first = render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    await userEvent.click(await screen.findByRole("button", { name: /Bob/ }));
+    await screen.findByText("Brush teeth");
+    first.unmount();
+
+    vi.mocked(api.fetchCompletions).mockClear();
+    render(<RoutineView routine="evening" />, { wrapper: wrapper() });
+    await screen.findByText("Brush teeth");
+    expect(screen.getByRole("button", { name: /Bob/, pressed: true })).toBeInTheDocument();
+    expect(api.fetchCompletions).toHaveBeenCalledWith(expect.any(String), "evening", 2);
+    expect(api.fetchCompletions).not.toHaveBeenCalledWith(expect.any(String), "evening", undefined);
+  });
+
+  it("shows a newly unlocked achievement for a remembered child restored on load", async () => {
+    localStorage.setItem("chorebunny:selectedChildId", "1");
+    vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
+    vi.mocked(api.toggleCompletion).mockResolvedValue({
+      action: "created",
+      completion: { id: 1, task_id: 1, child_id: 1, completion_date: "", completed_at: "" },
+      newly_unlocked: [{ id: 1, name: "First Hop", description: "First task", icon: "🐇", unlocked_at: "" }],
+    } as ToggleResult);
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    await userEvent.click(await screen.findByText("Brush teeth"));
+    expect(await screen.findByText("First Hop")).toBeInTheDocument();
+  });
+
+  it("asks for a new choice when the remembered child was deleted", async () => {
+    localStorage.setItem("chorebunny:selectedChildId", "99");
+    vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    expect(await screen.findByText("Select a child to start")).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem("chorebunny:selectedChildId")).toBeNull());
+  });
+
   it("renders evening heading for evening routine", async () => {
     vi.mocked(api.fetchTasks).mockResolvedValue([]);
     vi.mocked(api.fetchCompletions).mockResolvedValue([]);

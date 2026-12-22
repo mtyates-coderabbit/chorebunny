@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useAchievements } from "@/hooks/useAchievements";
 import { useChildren } from "@/hooks/useChildren";
+import { useSelectedChild } from "@/hooks/useSelectedChild";
 import type { AchievementStatus } from "@/lib/types";
+import { ChildPicker } from "./ChildPicker";
 
 /** Format an ISO datetime as an en-US short month, day, and year. */
 function formatUnlockDate(iso: string): string {
@@ -20,7 +22,6 @@ export function AchievementsView() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
 
-  const [activeChildId, setActiveChildId] = useState<number | null>(null);
   const [selected, setSelected] = useState<AchievementStatus | null>(null);
   useEffect(() => {
     if (!selected) return;
@@ -34,11 +35,13 @@ export function AchievementsView() {
   }, [selected]);
 
   const {
-    data: children = [],
+    data: childrenData,
     isPending: childrenPending,
     isError: childrenError,
     refetch: refetchChildren,
   } = useChildren();
+  const children = childrenData ?? [];
+  const [activeChildId, setActiveChildId] = useSelectedChild(childrenData);
   const { data: achievementsList = [], isLoading, isError } = useAchievements(activeChildId ?? undefined);
 
   return (
@@ -58,24 +61,12 @@ export function AchievementsView() {
         </p>
       ) : (
         <>
-          <div className="flex gap-2 flex-wrap mb-5">
-            {children.map((child) => (
-              <button
-                key={child.id}
-                aria-pressed={activeChildId === child.id}
-                onClick={() => { setActiveChildId(child.id); setSelected(null); }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-semibold border transition-colors ${
-                  activeChildId === child.id
-                    ? "text-white border-transparent"
-                    : "bg-white text-gray-600 border-gray-200 hover:border-orange-300"
-                }`}
-                style={activeChildId === child.id ? { backgroundColor: child.color, borderColor: child.color } : undefined}
-              >
-                <span>{child.avatar}</span>
-                {child.name}
-              </button>
-            ))}
-          </div>
+          <ChildPicker
+            childList={children}
+            selectedId={activeChildId}
+            onSelect={(id) => { setActiveChildId(id); setSelected(null); }}
+            className="mb-5"
+          />
 
           {activeChildId === null ? (
             <div className="text-center py-10 text-gray-400">

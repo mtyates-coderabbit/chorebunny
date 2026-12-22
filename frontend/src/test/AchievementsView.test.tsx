@@ -148,4 +148,14 @@ describe("AchievementsView", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Bob/ }));
     expect(api.fetchAchievements).toHaveBeenCalledWith(2);
   });
+
+  it("restores the remembered child and remembers a new choice", async () => {
+    localStorage.setItem("chorebunny:selectedChildId", "1");
+    vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
+    renderView();
+    expect(await screen.findByRole("button", { name: /Alice/, pressed: true })).toBeInTheDocument();
+    expect(api.fetchAchievements).toHaveBeenCalledWith(1);
+    await userEvent.click(screen.getByRole("button", { name: /Bob/ }));
+    expect(localStorage.getItem("chorebunny:selectedChildId")).toBe("2");
+  });
 });

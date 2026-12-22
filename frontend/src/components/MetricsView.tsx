@@ -6,10 +6,12 @@ import {
   BarChart, Bar, Cell,
 } from "recharts";
 import { useChildren } from "@/hooks/useChildren";
+import { useSelectedChild } from "@/hooks/useSelectedChild";
 import { useRangeSummary } from "@/hooks/useRangeSummary";
 import { useTasks } from "@/hooks/useTasks";
 import { formatLocalDate } from "@/lib/dates";
 import type { DayCarrots } from "@/lib/types";
+import { ChildPicker } from "./ChildPicker";
 
 /** Shift a local calendar date back by n days and format it as YYYY-MM-DD. */
 function daysAgo(n: number, from: Date): string {
@@ -170,20 +172,23 @@ function Heatmap({ days }: HeatmapProps) {
 }
 
 /**
- * Load a 90-day carrot calendar and show trends for its last 30 days.
+ * Load a 90-day carrot calendar and show trends for its last 30 days, scoped to the
+ * remembered child unless "All" is chosen or no child is remembered.
  * Each trend divides its routine's earned carrots by the current routine total
  * (zero when that total is zero).
  */
 export function MetricsView() {
-  const [activeChildId, setActiveChildId] = useState<number | null>(null);
-
-  const { data: children = [] } = useChildren();
+  const { data: childrenData, isPending: childrenPending } = useChildren();
+  const children = childrenData ?? [];
+  const [selectedChildId, selectChild] = useSelectedChild(childrenData);
+  const [showAll, setShowAll] = useState(false);
+  const activeChildId = showAll ? null : selectedChildId;
   const now = new Date();
   const end = formatLocalDate(now);
   const start90 = daysAgo(89, now);
 
   const { data: range90, isLoading: loading90, isError: error90 } = useRangeSummary(
-    start90, end, activeChildId ?? undefined
+    start90, end, activeChildId ?? undefined, !childrenPending
   );
   const { data: morningTasks = [] } = useTasks("morning");
   const { data: eveningTasks = [] } = useTasks("evening");
@@ -208,38 +213,16 @@ export function MetricsView() {
     <div className="px-5 pb-10">
       {/* Child picker */}
       {children.length > 0 && (
-        <div className="flex gap-2 flex-wrap mb-5">
-          <button
-            aria-pressed={activeChildId === null}
-            onClick={() => setActiveChildId(null)}
-            className={`px-3 py-1.5 rounded-xl text-sm font-semibold border transition-colors ${
-              activeChildId === null
-                ? "bg-orange-400 text-white border-orange-400"
-                : "bg-white text-gray-500 border-gray-200 hover:border-orange-300"
-            }`}
-          >
-            All
-          </button>
-          {children.map((child) => (
-            <button
-              key={child.id}
-              aria-pressed={activeChildId === child.id}
-              onClick={() => setActiveChildId(child.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-semibold border transition-colors ${
-                activeChildId === child.id
-                  ? "text-white border-transparent"
-                  : "bg-white text-gray-600 border-gray-200 hover:border-orange-300"
-              }`}
-              style={activeChildId === child.id ? { backgroundColor: child.color, borderColor: child.color } : undefined}
-            >
-              <span>{child.avatar}</span>
-              {child.name}
-            </button>
-          ))}
-        </div>
+        <ChildPicker
+          childList={children}
+          selectedId={activeChildId}
+          onSelect={(id) => { selectChild(id); setShowAll(false); }}
+          allOption={{ selected: activeChildId === null, onSelect: () => setShowAll(true) }}
+          className="mb-5"
+        />
       )}
 
-      {loading90 ? (
+      {childrenPending || loading90 ? (
         <div className="px-5 py-10 text-center text-gray-400 font-semibold">Loading metrics...</div>
       ) : error90 ? (
         <div role="alert" className="px-5 py-10 text-center text-gray-400 font-semibold">Unable to load metrics. Please try again.</div>
