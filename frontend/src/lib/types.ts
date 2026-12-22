@@ -222,3 +222,33 @@ export interface AchievementStatus {
   unlocked: boolean;
   unlocked_at: string | null;
 }
+
+/** A one-off chore for a single date; child_id null means every child can complete it. */
+export interface BonusChore {
+  id: number;
+  name: string;
+  carrot_value: number;
+  chore_date: string;
+  child_id: number | null;
+  created_at: string;
+  completed_child_ids: number[];
+}
+
+export interface BonusChoreCreate {
+  name: string;
+  carrot_value: number;
+  chore_date: string;
+  child_id: number | null;
+}
+
+export interface BonusChoreUpdate {
+  name?: string;
+  carrot_value?: number;
+  chore_date?: string;
+  child_id?: number | null;
+}
+
+export interface BonusChoreToggleResult {
+  action: "created" | "deleted";
+  newly_unlocked: UnlockedAchievement[];
+}

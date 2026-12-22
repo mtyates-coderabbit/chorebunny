@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { AchievementCatalog } from "@/components/AchievementCatalog";
 import { AchievementHistory } from "@/components/AchievementHistory";
+import { BonusChoreManager } from "@/components/BonusChoreManager";
 import { ChildManager } from "@/components/ChildManager";
 import { RedemptionQueue } from "@/components/RedemptionQueue";
 import { RewardManager } from "@/components/RewardManager";
@@ -61,6 +62,7 @@ export function AdminDashboardTabs() {
       </div>
       <div role="tabpanel" aria-label="Tasks & Routines" data-testid="panel-tasks" hidden={activeTab !== "tasks"}>
         <TaskManager />
+        <BonusChoreManager />
       </div>
       <div role="tabpanel" aria-label="Rewards" data-testid="panel-rewards" hidden={activeTab !== "rewards"}>
         <RewardManager />

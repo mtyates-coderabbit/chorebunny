@@ -1,5 +1,5 @@
 import "./mockDialog";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -37,6 +37,8 @@ vi.mock("@/lib/api", () => ({
   updateGoal: vi.fn(),
   deleteGoal: vi.fn(),
   completeGoal: vi.fn(),
+  fetchBonusChores: vi.fn(),
+  toggleBonusChore: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -77,6 +79,7 @@ describe("RoutineView", () => {
     vi.mocked(api.fetchRewards).mockResolvedValue([]);
     vi.mocked(api.fetchRedemptions).mockResolvedValue([]);
     vi.mocked(api.fetchGoals).mockResolvedValue([]);
+    vi.mocked(api.fetchBonusChores).mockResolvedValue([]);
     vi.mocked(api.fetchTasks).mockResolvedValue(MORNING_TASKS);
     vi.mocked(api.fetchCompletions).mockResolvedValue([]);
     vi.mocked(api.toggleCompletion).mockResolvedValue({
@@ -251,6 +254,24 @@ describe("RoutineView", () => {
     render(<RoutineView routine="morning" />, { wrapper: wrapper() });
     expect(await screen.findByText("Nothing scheduled for this day")).toBeInTheDocument();
     expect(screen.queryByText("Brush teeth")).not.toBeInTheDocument();
+  });
+
+  it("shows the selected child's bonus chores apart from the routine and toggles them", async () => {
+    vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
+    const chore = { id: 9, name: "Wash the car", carrot_value: 4, chore_date: "2026-11-07", child_id: null, created_at: "", completed_child_ids: [] };
+    vi.mocked(api.fetchBonusChores).mockResolvedValue([chore]);
+    vi.mocked(api.toggleBonusChore).mockResolvedValue({ action: "created", newly_unlocked: [] });
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    await userEvent.click(await screen.findByRole("button", { name: /Alice/ }));
+    const section = await screen.findByRole("region", { name: "Bonus chores" });
+    expect(screen.getByText(/0\/2 done/)).toBeInTheDocument();
+    expect(api.fetchBonusChores).toHaveBeenCalledWith(expect.any(String), 1);
+    vi.mocked(api.fetchBonusChores).mockResolvedValue([{ ...chore, completed_child_ids: [1] }]);
+    await userEvent.click(within(section).getByRole("button", { name: /Wash the car/ }));
+    expect(api.toggleBonusChore).toHaveBeenCalledWith(9, 1);
+    await waitFor(() => expect(within(section).getByRole("button", { name: /Wash the car/ })).toHaveAttribute("aria-pressed", "true"));
+    expect(screen.getByText(/0\/2 done/)).toBeInTheDocument();
+    expect(api.toggleCompletion).not.toHaveBeenCalled();
   });
 
   it("renders all tasks fetched from the API", async () => {

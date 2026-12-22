@@ -24,6 +24,10 @@ vi.mock("@/lib/api", () => ({
   approveRedemption: vi.fn(),
   denyRedemption: vi.fn(),
   fetchAchievements: vi.fn(),
+  fetchBonusChores: vi.fn(),
+  createBonusChore: vi.fn(),
+  updateBonusChore: vi.fn(),
+  deleteBonusChore: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -44,6 +48,7 @@ beforeEach(() => {
   vi.mocked(api.fetchRewards).mockResolvedValue([]);
   vi.mocked(api.fetchRedemptions).mockResolvedValue([]);
   vi.mocked(api.fetchAchievements).mockResolvedValue([]);
+  vi.mocked(api.fetchBonusChores).mockResolvedValue([]);
 });
 
 describe("AdminDashboardTabs", () => {

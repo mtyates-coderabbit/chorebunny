@@ -229,12 +229,17 @@ def resolve_redemption_request(
 
 
 def _goal_with_progress(db: Session, goal: models.Goal, rate: int) -> schemas.Goal:
-    """Compute a goal's dollars earned and progress percent from carrots awarded since created_at, capped at 100%."""
+    """Compute a goal's dollars earned and progress percent from routine and bonus carrots awarded since created_at, capped at 100%."""
+    since = goal.created_at.date()
     earned_carrots = db.scalar(
         select(func.coalesce(func.sum(models.TaskCompletion.awarded_carrots), 0)).where(
             models.TaskCompletion.child_id == goal.child_id,
-            models.TaskCompletion.completion_date >= goal.created_at.date(),
+            models.TaskCompletion.completion_date >= since,
         )
+    ) + db.scalar(
+        select(func.coalesce(func.sum(models.BonusChoreCompletion.awarded_carrots), 0))
+        .join(models.BonusChore)
+        .where(models.BonusChoreCompletion.child_id == goal.child_id, models.BonusChore.chore_date >= since)
     )
     earned_dollars = round(earned_carrots / rate, 2)
     progress_percent = min(round(earned_dollars / goal.target_dollars * 100, 1), 100.0)
@@ -795,3 +800,102 @@ def get_daily_summary(
         total_carrots=morning.total_carrots + evening.total_carrots,
         earned_carrots=morning.earned_carrots + evening.earned_carrots,
     )
+
+
+def _load_bonus_chore(db: Session, chore_id: int) -> models.BonusChore | None:
+    """Return a bonus chore with freshly loaded completions, or None."""
+    return db.scalar(
+        select(models.BonusChore)
+        .options(selectinload(models.BonusChore.completions))
+        .where(models.BonusChore.id == chore_id)
+        .execution_options(populate_existing=True)
+    )
+
+
+def get_bonus_chores(
+    db: Session, chore_date: date | None = None, child_id: int | None = None
+) -> list[models.BonusChore]:
+    """Return bonus chores newest date first, optionally for one date and/or those open to one child (their own plus every-child chores)."""
+    q = select(models.BonusChore).options(selectinload(models.BonusChore.completions))
+    if chore_date is not None:
+        q = q.where(models.BonusChore.chore_date == chore_date)
+    if child_id is not None:
+        q = q.where((models.BonusChore.child_id == child_id) | models.BonusChore.child_id.is_(None))
+    return list(db.scalars(q.order_by(models.BonusChore.chore_date.desc(), models.BonusChore.id)))
+
+
+def create_bonus_chore(db: Session, data: schemas.BonusChoreCreate) -> models.BonusChore | None:
+    """Create a bonus chore; returns None if the named child doesn't exist."""
+    if data.child_id is not None and db.get(models.Child, data.child_id) is None:
+        return None
+    chore = models.BonusChore(**data.model_dump())
+    db.add(chore)
+    db.commit()
+    return _load_bonus_chore(db, chore.id)
+
+
+def update_bonus_chore(
+    db: Session, chore_id: int, data: schemas.BonusChoreUpdate
+) -> models.BonusChore | str:
+    """Apply a partial update; returns 'not_found' or 'child_not_found' on failure. Carrots already credited are unchanged."""
+    chore = db.get(models.BonusChore, chore_id)
+    if chore is None:
+        return "not_found"
+    fields = data.model_dump(exclude_unset=True)
+    if fields.get("child_id") is not None and db.get(models.Child, fields["child_id"]) is None:
+        return "child_not_found"
+    for field, value in fields.items():
+        setattr(chore, field, value)
+    db.commit()
+    return _load_bonus_chore(db, chore_id)
+
+
+def delete_bonus_chore(db: Session, chore_id: int) -> str | None:
+    """Delete a bonus chore nobody has completed; returns 'not_found' or 'has_completions' on failure so credited history is kept."""
+    chore = _load_bonus_chore(db, chore_id)
+    if chore is None:
+        return "not_found"
+    if chore.completions:
+        return "has_completions"
+    db.delete(chore)
+    db.commit()
+    return None
+
+
+def toggle_bonus_chore(
+    db: Session, chore_id: int, child_id: int
+) -> schemas.BonusChoreToggleResult | str:
+    """Complete or undo a bonus chore for a child, crediting or debiting the stored award; returns 'not_found', 'child_not_found' or 'not_for_child' on failure."""
+    chore = db.get(models.BonusChore, chore_id)
+    if chore is None:
+        return "not_found"
+    if db.get(models.Child, child_id) is None:
+        return "child_not_found"
+    if chore.child_id not in (None, child_id):
+        return "not_for_child"
+
+    existing = db.scalar(
+        select(models.BonusChoreCompletion).where(
+            models.BonusChoreCompletion.bonus_chore_id == chore_id,
+            models.BonusChoreCompletion.child_id == child_id,
+        )
+    )
+    try:
+        if existing:
+            db.delete(existing)
+            _debit_balance(db, child_id, existing.awarded_carrots)
+            action = "deleted"
+        else:
+            db.add(models.BonusChoreCompletion(bonus_chore_id=chore_id, child_id=child_id, awarded_carrots=chore.carrot_value))
+            db.flush()
+            _credit_balance(db, child_id, chore.carrot_value)
+            action = "created"
+        newly_unlocked = achievements.evaluate_achievements(db, child_id)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return schemas.BonusChoreToggleResult(action="created")
+    except Exception:
+        db.rollback()
+        raise
+    return schemas.BonusChoreToggleResult(action=action, newly_unlocked=newly_unlocked)
