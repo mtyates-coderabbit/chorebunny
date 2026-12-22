@@ -409,3 +409,56 @@ class Goal(BaseModel):
     completed_at: datetime | None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class BonusChoreCreate(BaseModel):
+    """Payload for a one-off chore on chore_date; omitted child_id means every child can do it."""
+
+    name: str = Field(pattern=r"\S")
+    carrot_value: int = Field(ge=1, le=10)
+    chore_date: date
+    child_id: int | None = None
+
+
+class BonusChoreUpdate(BaseModel):
+    """Partial bonus chore update; an explicit null child_id opens it to every child."""
+
+    name: str | None = Field(default=None, pattern=r"\S")
+    carrot_value: int | None = Field(default=None, ge=1, le=10)
+    chore_date: date | None = None
+    child_id: int | None = None
+
+    @field_validator("name", "carrot_value", "chore_date")
+    @classmethod
+    def _reject_explicit_null(cls: type["BonusChoreUpdate"], v: str | int | date | None) -> str | int | date:
+        """Reject an explicit null for fields that are non-nullable on the BonusChore model; omitted fields are unaffected."""
+        if v is None:
+            raise ValueError("must not be null")
+        return v
+
+
+class BonusChore(BaseModel):
+    """Bonus chore returned from the API with the children who have completed it."""
+
+    id: int
+    name: str
+    carrot_value: int
+    chore_date: date
+    child_id: int | None
+    created_at: datetime
+    completed_child_ids: list[int]
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class BonusChoreToggleRequest(BaseModel):
+    """Identifies the child completing or un-completing a bonus chore."""
+
+    child_id: int
+
+
+class BonusChoreToggleResult(BaseModel):
+    """Outcome of a bonus chore toggle, with any achievements the credited carrots unlocked."""
+
+    action: Literal["created", "deleted"]
+    newly_unlocked: list[UnlockedAchievement] = Field(default_factory=list)

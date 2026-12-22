@@ -221,3 +221,39 @@ class TaskCompletion(Base):
             sqlite_where=child_id.is_(None),
         ),
     )
+
+
+class BonusChore(Base):
+    """A one-off chore for a single date, for one child or (child_id None) every child; kept out of routine math."""
+
+    __tablename__ = "bonus_chores"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String, nullable=False)
+    carrot_value: Mapped[int] = mapped_column(Integer, nullable=False)
+    chore_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
+    child_id: Mapped[int | None] = mapped_column(Integer, ForeignKey("children.id", ondelete="CASCADE"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
+
+    completions: Mapped[list["BonusChoreCompletion"]] = relationship(
+        "BonusChoreCompletion", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+    @property
+    def completed_child_ids(self) -> list[int]:
+        """Return IDs of children who have completed this chore."""
+        return [c.child_id for c in self.completions]
+
+
+class BonusChoreCompletion(Base):
+    """One child's completion of a bonus chore, with the carrots credited at the time."""
+
+    __tablename__ = "bonus_chore_completions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    bonus_chore_id: Mapped[int] = mapped_column(Integer, ForeignKey("bonus_chores.id", ondelete="CASCADE"), nullable=False)
+    child_id: Mapped[int] = mapped_column(Integer, ForeignKey("children.id", ondelete="CASCADE"), nullable=False)
+    awarded_carrots: Mapped[int] = mapped_column(Integer, nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (UniqueConstraint("bonus_chore_id", "child_id"),)

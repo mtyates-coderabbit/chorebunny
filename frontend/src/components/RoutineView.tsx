@@ -12,6 +12,7 @@ import { useStreaks } from "@/hooks/useStreaks";
 import { useTasks } from "@/hooks/useTasks";
 import { useToggleCompletion } from "@/hooks/useToggleCompletion";
 import { AchievementUnlockOverlay } from "./AchievementUnlockOverlay";
+import { BonusChoresSection } from "./BonusChoresSection";
 import { CarrotCounter } from "./CarrotCounter";
 import { CelebrationOverlay } from "./CelebrationOverlay";
 import { ChoreBunnyLogo } from "./ChoreBunnyLogo";
@@ -325,6 +326,18 @@ export function RoutineView({ routine }: Props) {
         )}
       </main>
 
+      {canShowProgress && activeChildId !== null && (
+        <BonusChoresSection
+          key={`bonus-${activeChildId}`}
+          childId={activeChildId}
+          date={date}
+          onUnlocked={(unlocks, opener) => {
+            if (!isToday || unlocks.length === 0) return;
+            setOverlayOpener(opener);
+            setUnlockQueue((queue) => [...queue, ...unlocks]);
+          }}
+        />
+      )}
       {canShowProgress && activeChildId !== null && <RewardsPanel key={`rewards-${activeChildId}`} childId={activeChildId} />}
       {canShowProgress && activeChildId !== null && <GoalsPanel key={`goals-${activeChildId}`} childId={activeChildId} />}
     </div>

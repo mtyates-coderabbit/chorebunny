@@ -1,4 +1,4 @@
-import type { AchievementStatus, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
+import type { AchievementStatus, BonusChore, BonusChoreCreate, BonusChoreToggleResult, BonusChoreUpdate, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -195,4 +195,30 @@ export function fetchStreaks(routine?: string, childId?: number): Promise<Streak
   if (routine) params.set("routine", routine);
   if (childId !== undefined) params.set("child_id", String(childId));
   return req(`/api/streaks?${params}`);
+}
+
+/** Return bonus chores newest date first, optionally for one YYYY-MM-DD date and/or those open to one child. */
+export function fetchBonusChores(date?: string, childId?: number): Promise<BonusChore[]> {
+  const params = new URLSearchParams();
+  if (date) params.set("date", date);
+  if (childId !== undefined) params.set("child_id", String(childId));
+  return req(`/api/bonus-chores?${params}`);
+}
+
+export function createBonusChore(data: BonusChoreCreate): Promise<BonusChore> {
+  return req("/api/bonus-chores", { method: "POST", body: JSON.stringify(data) });
+}
+
+export function updateBonusChore(id: number, data: BonusChoreUpdate): Promise<BonusChore> {
+  return req(`/api/bonus-chores/${id}`, { method: "PUT", body: JSON.stringify(data) });
+}
+
+/** Delete a bonus chore; rejects with HTTP 409 once any child has completed it. */
+export function deleteBonusChore(id: number): Promise<void> {
+  return req(`/api/bonus-chores/${id}`, { method: "DELETE" });
+}
+
+/** Complete or undo a bonus chore for a child, crediting or debiting carrots. */
+export function toggleBonusChore(id: number, childId: number): Promise<BonusChoreToggleResult> {
+  return req(`/api/bonus-chores/${id}/toggle`, { method: "POST", body: JSON.stringify({ child_id: childId }) });
 }
