@@ -134,4 +134,19 @@ describe("WeeklySummaryView", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Alice/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Unable to load weekly summary");
   });
+
+  it("restores the child remembered from another page", async () => {
+    localStorage.setItem("chorebunny:selectedChildId", "2");
+    vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
+    renderWeekly();
+    expect(await screen.findByRole("button", { name: /Bob/, pressed: true })).toBeInTheDocument();
+    expect(api.fetchRangeSummary).toHaveBeenCalledWith("2026-03-04", "2026-03-10", 2);
+  });
+
+  it("auto-selects the only child", async () => {
+    vi.mocked(api.fetchChildren).mockResolvedValue([CHILDREN[0]]);
+    renderWeekly();
+    expect(await screen.findByText("12 🥕")).toBeInTheDocument();
+    expect(api.fetchRangeSummary).toHaveBeenCalledWith("2026-03-04", "2026-03-10", 1);
+  });
 });

@@ -135,4 +135,24 @@ describe("MetricsView", () => {
     renderMetrics();
     expect(screen.getByText("Loading metrics...")).toBeInTheDocument();
   });
+
+  it("honors the remembered child, and choosing All does not forget it", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("chorebunny:selectedChildId", "2");
+    vi.mocked(api.fetchChildren).mockResolvedValue([
+      { id: 1, name: "Alex", avatar: "🐰", color: "#F97316", created_at: "" },
+      { id: 2, name: "Sam", avatar: "🐻", color: "#7DD3FC", created_at: "" },
+    ]);
+    renderMetrics();
+    await screen.findByTestId("trend");
+    expect(screen.getByRole("button", { name: /Sam/, pressed: true })).toBeInTheDocument();
+    expect(api.fetchRangeSummary).toHaveBeenCalledTimes(1);
+    expect(api.fetchRangeSummary).toHaveBeenCalledWith(expect.any(String), expect.any(String), 2);
+
+    await user.click(screen.getByRole("button", { name: "All" }));
+    await screen.findByTestId("trend");
+    expect(screen.getByRole("button", { name: "All", pressed: true })).toBeInTheDocument();
+    expect(api.fetchRangeSummary).toHaveBeenLastCalledWith(expect.any(String), expect.any(String), undefined);
+    expect(localStorage.getItem("chorebunny:selectedChildId")).toBe("2");
+  });
 });

@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { formatLocalDate } from "@/lib/dates";
 import Link from "next/link";
 import type { UnlockedAchievement } from "@/lib/types";
 import { useBalance } from "@/hooks/useBalance";
 import { useChildren } from "@/hooks/useChildren";
+import { useSelectedChild } from "@/hooks/useSelectedChild";
 import { useCompletions } from "@/hooks/useCompletions";
 import { useStreaks } from "@/hooks/useStreaks";
 import { useTasks } from "@/hooks/useTasks";
@@ -14,6 +15,7 @@ import { useToggleCompletion } from "@/hooks/useToggleCompletion";
 import { AchievementUnlockOverlay } from "./AchievementUnlockOverlay";
 import { CarrotCounter } from "./CarrotCounter";
 import { CelebrationOverlay } from "./CelebrationOverlay";
+import { ChildPicker } from "./ChildPicker";
 import { ChoreBunnyLogo } from "./ChoreBunnyLogo";
 import { NavBar } from "./NavBar";
 import { RabbitMascot } from "./RabbitMascot";
@@ -55,16 +57,20 @@ export function RoutineView({ routine }: Props) {
   const [showCelebrationDate, setShowCelebrationDate] = useState<string | null>(null);
   const [unlockQueue, setUnlockQueue] = useState<UnlockedAchievement[]>([]);
   const [overlayOpener, setOverlayOpener] = useState<HTMLButtonElement>();
-  const [activeChildId, setActiveChildId] = useState<number | null>(null);
   const selectedChildRef = useRef<number | null>(null);
   const dateInputRef = useRef<HTMLInputElement>(null);
 
   const {
-    data: children = [],
+    data: childrenData,
     isSuccess: childrenLoaded,
     isError: childrenError,
     refetch: retryChildren,
   } = useChildren();
+  const children = childrenData ?? [];
+  const [activeChildId, selectChild] = useSelectedChild(childrenData);
+  useEffect(() => {
+    selectedChildRef.current = activeChildId;
+  }, [activeChildId]);
   const needsChildSelection = childrenLoaded && children.length > 0 && activeChildId === null;
   const canShowProgress = childrenLoaded && !needsChildSelection;
   const { data: tasks = [], isLoading: tasksLoading } = useTasks(routine, activeChildId ?? undefined);
@@ -214,28 +220,17 @@ export function RoutineView({ routine }: Props) {
 
       {/* Child switcher */}
       {children.length > 0 && (
-        <div className="px-5 pb-1 flex gap-2 flex-wrap justify-center">
-          {children.map((child) => (
-            <button
-              key={child.id}
-              onClick={() => {
-                if (selectedChildRef.current === child.id) return;
-                selectedChildRef.current = child.id;
-                setActiveChildId(child.id);
-                setUnlockQueue([]);
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-semibold border transition-colors ${
-                activeChildId === child.id
-                  ? "text-white border-transparent"
-                  : "bg-white text-gray-600 border-gray-200 hover:border-orange-300"
-              }`}
-              style={activeChildId === child.id ? { backgroundColor: child.color, borderColor: child.color } : undefined}
-            >
-              <span>{child.avatar}</span>
-              {child.name}
-            </button>
-          ))}
-        </div>
+        <ChildPicker
+          childList={children}
+          selectedId={activeChildId}
+          onSelect={(id) => {
+            if (selectedChildRef.current === id) return;
+            selectedChildRef.current = id;
+            selectChild(id);
+            setUnlockQueue([]);
+          }}
+          className="px-5 pb-1 justify-center"
+        />
       )}
 
       {/* Mascot + carrot counter */}

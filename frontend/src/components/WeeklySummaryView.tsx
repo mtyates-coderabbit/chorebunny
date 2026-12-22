@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useChildren } from "@/hooks/useChildren";
+import { useSelectedChild } from "@/hooks/useSelectedChild";
 import { useRangeSummary } from "@/hooks/useRangeSummary";
 import { useStreaks } from "@/hooks/useStreaks";
 import { formatLocalDate } from "@/lib/dates";
+import { ChildPicker } from "./ChildPicker";
 
 /** Shift a local calendar date back by n days and format it as YYYY-MM-DD. */
 function daysAgo(n: number, from: Date): string {
@@ -29,8 +31,9 @@ function formatShortDate(dateStr: string): string {
  * child must be selected first; there is no household aggregate view.
  */
 export function WeeklySummaryView() {
-  const [activeChildId, setActiveChildId] = useState<number | null>(null);
-  const { data: children = [], isPending: childrenPending, isError: childrenError, refetch: refetchChildren } = useChildren();
+  const { data: childrenData, isPending: childrenPending, isError: childrenError, refetch: refetchChildren } = useChildren();
+  const children = childrenData ?? [];
+  const [activeChildId, setActiveChildId] = useSelectedChild(childrenData);
 
   const now = new Date();
   const end = formatLocalDate(now);
@@ -71,24 +74,7 @@ export function WeeklySummaryView() {
         </p>
       ) : (
         <>
-          <div className="flex gap-2 flex-wrap mb-5">
-            {children.map((child) => (
-              <button
-                key={child.id}
-                aria-pressed={activeChildId === child.id}
-                onClick={() => setActiveChildId(child.id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-sm font-semibold border transition-colors ${
-                  activeChildId === child.id
-                    ? "text-white border-transparent"
-                    : "bg-white text-gray-600 border-gray-200 hover:border-orange-300"
-                }`}
-                style={activeChildId === child.id ? { backgroundColor: child.color, borderColor: child.color } : undefined}
-              >
-                <span>{child.avatar}</span>
-                {child.name}
-              </button>
-            ))}
-          </div>
+          <ChildPicker childList={children} selectedId={activeChildId} onSelect={setActiveChildId} className="mb-5" />
 
           {activeChildId === null ? (
             <div className="text-center py-10 text-gray-400">
