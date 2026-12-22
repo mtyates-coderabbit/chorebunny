@@ -39,6 +39,7 @@ vi.mock("@/lib/api", () => ({
   completeGoal: vi.fn(),
   fetchBonusChores: vi.fn(),
   toggleBonusChore: vi.fn(),
+  fetchPayouts: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -80,6 +81,7 @@ describe("RoutineView", () => {
     vi.mocked(api.fetchRedemptions).mockResolvedValue([]);
     vi.mocked(api.fetchGoals).mockResolvedValue([]);
     vi.mocked(api.fetchBonusChores).mockResolvedValue([]);
+    vi.mocked(api.fetchPayouts).mockResolvedValue({ lifetime_carrots: 0, lifetime_dollars: 0, payouts: [] });
     vi.mocked(api.fetchTasks).mockResolvedValue(MORNING_TASKS);
     vi.mocked(api.fetchCompletions).mockResolvedValue([]);
     vi.mocked(api.toggleCompletion).mockResolvedValue({
@@ -294,6 +296,18 @@ describe("RoutineView", () => {
     await userEvent.click((await screen.findByText("Brush teeth")).closest("button")!);
     await waitFor(() => expect(api.toggleCompletion).toHaveBeenCalled());
     expect(screen.queryByText("Amazing job!")).not.toBeInTheDocument();
+  });
+
+  it("shows the selected child's last payout", async () => {
+    vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
+    vi.mocked(api.fetchPayouts).mockResolvedValue({
+      lifetime_carrots: 30, lifetime_dollars: 2,
+      payouts: [{ id: 1, child_id: 1, carrots: 30, dollars: 2, payout_date: "2026-11-07", note: null, created_at: "" }],
+    });
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    await userEvent.click(await screen.findByRole("button", { name: /Alice/ }));
+    expect(await screen.findByText("💵 Last payout: $2.00 on Nov 7")).toBeInTheDocument();
+    expect(api.fetchPayouts).toHaveBeenCalledWith(1, 1);
   });
 
   it("renders all tasks fetched from the API", async () => {

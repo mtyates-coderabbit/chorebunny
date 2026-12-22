@@ -18,6 +18,7 @@ import { CelebrationOverlay } from "./CelebrationOverlay";
 import { ChoreBunnyLogo } from "./ChoreBunnyLogo";
 import { RabbitMascot } from "./RabbitMascot";
 import { GoalsPanel } from "./GoalsPanel";
+import { LastPayout } from "./LastPayout";
 import { RewardsPanel } from "./RewardsPanel";
 import { TaskCard } from "./TaskCard";
 
@@ -278,6 +279,7 @@ export function RoutineView({ routine }: Props) {
               🏦 {balance.current_balance} 🥕 saved = ${balance.dollar_value.toFixed(2)}
             </p>
           )}
+          {activeChildId !== null && <LastPayout key={`payout-${activeChildId}`} childId={activeChildId} />}
         </div>
       )}
 

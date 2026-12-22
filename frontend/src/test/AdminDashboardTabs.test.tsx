@@ -34,6 +34,9 @@ vi.mock("@/lib/api", () => ({
   fetchBalance: vi.fn(),
   fetchAdjustments: vi.fn(),
   createAdjustment: vi.fn(),
+  fetchSettings: vi.fn(),
+  fetchPayouts: vi.fn(),
+  createPayout: vi.fn(),
 }));
 
 import * as api from "@/lib/api";

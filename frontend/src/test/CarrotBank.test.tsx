@@ -9,6 +9,9 @@ vi.mock("@/lib/api", () => ({
   fetchBalance: vi.fn(),
   fetchAdjustments: vi.fn(),
   createAdjustment: vi.fn(),
+  fetchSettings: vi.fn(),
+  fetchPayouts: vi.fn(),
+  createPayout: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -26,6 +29,45 @@ beforeEach(() => {
     { id: 2, child_id: 1, amount: -3, reason: "Left bike out", created_at: "2026-11-08T10:00:00" },
     { id: 1, child_id: 1, amount: 5, reason: "Helped with groceries", created_at: "2026-11-07T10:00:00" },
   ]);
+  vi.mocked(api.fetchSettings).mockResolvedValue({
+    morning_cutoff_hour: 12, carrots_per_dollar: 8, morning_reminder_time: null, evening_reminder_time: null,
+    morning_escalation_minutes: 15, evening_escalation_minutes: 15,
+  });
+  vi.mocked(api.fetchPayouts).mockResolvedValue({
+    lifetime_carrots: 24, lifetime_dollars: 3,
+    payouts: [{ id: 1, child_id: 1, carrots: 24, dollars: 3, payout_date: "2026-11-01", note: "Saturday cash", created_at: "" }],
+  });
+});
+
+describe("CarrotBank payouts", () => {
+  it("shows payout history and lifetime dollars paid", async () => {
+    renderBank();
+    expect(await screen.findByText("Lifetime paid: $3.00")).toBeInTheDocument();
+    const history = screen.getByRole("list", { name: "Payout history for Alice" });
+    expect(history).toHaveTextContent("2026-11-01$3.00(24 🥕)Saturday cash");
+  });
+
+  it("previews dollars at the current rate and records a payout", async () => {
+    vi.mocked(api.createPayout).mockResolvedValue({ id: 2, child_id: 1, carrots: 5, dollars: 0.63, payout_date: "2026-11-08", note: null, created_at: "" });
+    renderBank();
+    const button = await screen.findByRole("button", { name: "Record payout" });
+    expect(button).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Carrots to cash out for Alice"), "5");
+    expect(await screen.findByText("= $0.63")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Payout note for Alice"), "Ice cream money");
+    await userEvent.click(button);
+    expect(api.createPayout).toHaveBeenCalledWith(1, 5, "Ice cream money");
+    await waitFor(() => expect(screen.getByLabelText("Carrots to cash out for Alice")).toHaveValue(null));
+    expect(api.fetchPayouts).toHaveBeenCalledTimes(2);
+  });
+
+  it("explains a payout larger than the balance", async () => {
+    vi.mocked(api.createPayout).mockRejectedValue(new Error("API 409: Can't pay out more"));
+    renderBank();
+    await userEvent.type(await screen.findByLabelText("Carrots to cash out for Alice"), "500");
+    await userEvent.click(screen.getByRole("button", { name: "Record payout" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("more carrots than the balance");
+  });
 });
 
 describe("CarrotBank", () => {

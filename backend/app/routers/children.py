@@ -68,3 +68,25 @@ def create_adjustment(
     if result == "insufficient_balance":
         raise HTTPException(status_code=409, detail="That deduction would take the balance below zero")
     return result
+
+
+@router.get("/{child_id}/payouts", response_model=schemas.PayoutHistory)
+def list_payouts(
+    child_id: int, limit: int = Query(default=10, ge=1, le=100), db: Session = Depends(get_db)
+) -> schemas.PayoutHistory:
+    """Return the child's recent allowance payouts and lifetime totals; raise HTTPException(404) if the child is missing."""
+    history = crud.get_payout_history(db, child_id, limit)
+    if history is None:
+        raise HTTPException(status_code=404, detail="Child not found")
+    return history
+
+
+@router.post("/{child_id}/payouts", response_model=schemas.Payout, status_code=201)
+def create_payout(child_id: int, data: schemas.PayoutCreate, db: Session = Depends(get_db)) -> schemas.Payout:
+    """Record carrots cashed out at the current rate; 404 if the child is missing, 409 if it exceeds the balance."""
+    result = crud.create_payout(db, child_id, data)
+    if result == "child_not_found":
+        raise HTTPException(status_code=404, detail="Child not found")
+    if result == "insufficient_balance":
+        raise HTTPException(status_code=409, detail="Can't pay out more carrots than the balance")
+    return result

@@ -1,4 +1,4 @@
-import type { AchievementStatus, ApprovalResult, BonusChore, BonusChoreCreate, BonusChoreToggleResult, BonusChoreUpdate, CarrotAdjustment, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, PendingCompletion, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
+import type { AchievementStatus, ApprovalResult, BonusChore, BonusChoreCreate, BonusChoreToggleResult, BonusChoreUpdate, CarrotAdjustment, Child, ChildBalance, ChildCreate, ChildUpdate, Completion, DailySummary, Goal, GoalCreate, GoalUpdate, PayoutHistory, Payout, PendingCompletion, RangeSummary, RedemptionRequest, RedemptionStatus, Reward, RewardCreate, RewardImportResult, RewardUpdate, Settings, SettingsUpdate, StreakSummary, Task, TaskAssignmentUpdate, TaskCreate, TaskUpdate, ToggleResult } from "./types";
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
@@ -246,4 +246,14 @@ export function fetchAdjustments(childId: number, limit = 5): Promise<CarrotAdju
 /** Add (positive) or deduct (negative) carrots with a reason; rejects with HTTP 409 if a deduction exceeds the balance. */
 export function createAdjustment(childId: number, amount: number, reason: string): Promise<CarrotAdjustment> {
   return req(`/api/children/${childId}/adjustments`, { method: "POST", body: JSON.stringify({ amount, reason }) });
+}
+
+/** Return a child's most recent payouts, newest first, with lifetime totals. */
+export function fetchPayouts(childId: number, limit = 5): Promise<PayoutHistory> {
+  return req(`/api/children/${childId}/payouts?limit=${limit}`);
+}
+
+/** Record carrots cashed out for a child at the current rate; rejects with HTTP 409 if it exceeds the balance. */
+export function createPayout(childId: number, carrots: number, note?: string): Promise<Payout> {
+  return req(`/api/children/${childId}/payouts`, { method: "POST", body: JSON.stringify({ carrots, note: note || null }) });
 }
