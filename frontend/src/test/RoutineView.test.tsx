@@ -38,6 +38,7 @@ vi.mock("@/lib/api", () => ({
   updateGoal: vi.fn(),
   deleteGoal: vi.fn(),
   completeGoal: vi.fn(),
+  fetchSettings: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -78,6 +79,10 @@ describe("RoutineView", () => {
     vi.mocked(api.fetchRewards).mockResolvedValue([]);
     vi.mocked(api.fetchRedemptions).mockResolvedValue([]);
     vi.mocked(api.fetchGoals).mockResolvedValue([]);
+    vi.mocked(api.fetchSettings).mockResolvedValue({
+      morning_cutoff_hour: 12, carrots_per_dollar: 10, morning_reminder_time: null,
+      evening_reminder_time: null, morning_escalation_minutes: 0, evening_escalation_minutes: 0,
+    });
     vi.mocked(api.fetchTasks).mockResolvedValue(MORNING_TASKS);
     vi.mocked(api.fetchCompletions).mockResolvedValue([]);
     vi.mocked(api.toggleCompletion).mockResolvedValue({
@@ -239,6 +244,15 @@ describe("RoutineView", () => {
     expect(within(nav).getByRole("link", { name: "Routines" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/tasks");
     expect(screen.getByRole("link", { name: /Switch to evening/ })).toHaveAttribute("href", expect.stringMatching(/^\/evening\?date=/));
+  });
+
+  it("gives the previous and next day buttons a visible 44px touch target", async () => {
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    await screen.findByText("Brush teeth");
+    for (const name of ["Previous day", "Next day"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveClass("min-w-11", "min-h-11", "bg-white", "text-orange-500");
+    }
   });
 
   it("renders the routine heading", async () => {
@@ -535,11 +549,12 @@ describe("RoutineView", () => {
     expect(screen.queryByText(/saved/)).not.toBeInTheDocument();
   });
 
-  it("shows a zero streak before a child is selected, then the real streak after", async () => {
+  it("encourages starting a streak before a child is selected, then shows the real streak after", async () => {
     vi.mocked(api.fetchChildren).mockResolvedValue(CHILDREN);
     render(<RoutineView routine="morning" />, { wrapper: wrapper() });
     await screen.findByText("Select a child to start");
-    expect(screen.getByText(/0-day streak/)).toBeInTheDocument();
+    expect(screen.getByText("🔥 Start a streak today!")).toBeInTheDocument();
+    expect(screen.queryByText(/0-day streak/)).not.toBeInTheDocument();
     expect(api.fetchStreaks).not.toHaveBeenCalled();
 
     vi.mocked(api.fetchStreaks).mockResolvedValue({
@@ -565,11 +580,12 @@ describe("RoutineView", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Alice/ }));
 
     expect(await screen.findByText("Streak unavailable")).toBeInTheDocument();
-    expect(screen.queryByText(/0-day streak/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Start a streak today/)).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /Bob/ }));
     await waitFor(() => expect(qc.getQueryState(["streaks", "morning", 2])?.status).toBe("success"));
-    expect(await screen.findByText(/0-day streak/)).toBeInTheDocument();
+    expect(await screen.findByText("🔥 Start a streak today!")).toBeInTheDocument();
+    expect(screen.queryByText(/0-day streak/)).not.toBeInTheDocument();
     expect(screen.queryByText("Streak unavailable")).not.toBeInTheDocument();
   });
 

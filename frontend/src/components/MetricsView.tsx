@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { type CSSProperties, useMemo, useState } from "react";
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
   BarChart, Bar, Cell,
@@ -52,12 +52,17 @@ function formatMonth(dateStr: string): string {
   );
 }
 
+const CELL_GAP = 3;
+const DAY_LABEL_WIDTH = 12;
+const CELL_STYLE: CSSProperties = { width: "100%", aspectRatio: "1 / 1", maxHeight: 32, borderRadius: 3 };
+
 interface HeatmapProps {
   days: DayCarrots[];
 }
 
 /**
- * Render daily carrot totals in Sunday-first week columns with hover details.
+ * Render daily carrot totals in Sunday-first week columns that stretch to the
+ * container width; cells stay square until they reach their maximum height.
  */
 function Heatmap({ days }: HeatmapProps) {
   const [tooltip, setTooltip] = useState<{ day: DayCarrots; x: number; y: number } | null>(null);
@@ -86,58 +91,50 @@ function Heatmap({ days }: HeatmapProps) {
 
   return (
     <div style={{ position: "relative" }}>
-      {/* Month labels */}
-      <div style={{ display: "flex", paddingLeft: 28, marginBottom: 4 }}>
+      <div style={{ display: "flex", gap: CELL_GAP, paddingLeft: DAY_LABEL_WIDTH + CELL_GAP, marginBottom: 4 }}>
         {weeks.map((_, col) => {
           const label = monthLabels.find((m) => m.col === col);
           return (
-            <div key={col} style={{ width: 14, marginRight: 2, fontSize: 10, color: "var(--text-muted)", flexShrink: 0 }}>
+            <div key={col} style={{ flex: "1 1 0", minWidth: 0, fontSize: 11, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
               {label ? label.label : ""}
             </div>
           );
         })}
       </div>
 
-      <div style={{ display: "flex", gap: 0 }}>
-        {/* Day-of-week labels */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 2, marginRight: 4, paddingTop: 1 }}>
+      <div style={{ display: "flex", gap: CELL_GAP }}>
+        <div style={{ width: DAY_LABEL_WIDTH, flexShrink: 0, display: "flex", flexDirection: "column", justifyContent: "space-around" }}>
           {["S","M","T","W","T","F","S"].map((d, i) => (
-            <div key={i} style={{ height: 12, fontSize: 9, color: "var(--text-muted)", lineHeight: "12px" }}>{i % 2 === 1 ? d : ""}</div>
+            <div key={i} style={{ fontSize: 10, lineHeight: 1, color: "var(--text-muted)" }}>{i % 2 === 1 ? d : ""}</div>
           ))}
         </div>
 
-        {/* Grid */}
-        <div style={{ display: "flex", gap: 2 }}>
-          {weeks.map((week, wi) => (
-            <div key={wi} style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              {week.map((day, di) => day ? (
-                <div
-                  key={day.date}
-                  role="img"
-                  aria-label={`${day.date}: ${day.earned_carrots} of ${day.total_carrots} carrots earned`}
-                  tabIndex={0}
-                  onMouseEnter={(e) => setTooltip({ day, x: e.clientX, y: e.clientY })}
-                  onMouseLeave={() => setTooltip(null)}
-                  onFocus={(e) => setTooltip({ day, x: e.currentTarget.getBoundingClientRect().right, y: e.currentTarget.getBoundingClientRect().top })}
-                  onBlur={() => setTooltip(null)}
-                  onTouchStart={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setTooltip({ day, x: r.right, y: r.top }); }}
-                  onTouchEnd={() => setTooltip(null)}
-                  style={{
-                    width: 12,
-                    height: 12,
-                    borderRadius: 2,
-                    background: heatColor(day.earned_carrots, day.total_carrots),
-                    cursor: "default",
-                    flexShrink: 0,
-                    outline: "none",
-                  }}
-                />
-              ) : (
-                <div key={`empty-${di}`} aria-hidden="true" style={{ width: 12, height: 12, flexShrink: 0 }} />
-              ))}
-            </div>
-          ))}
-        </div>
+        {weeks.map((week, wi) => (
+          <div key={wi} style={{ flex: "1 1 0", minWidth: 0, display: "flex", flexDirection: "column", gap: CELL_GAP }}>
+            {week.map((day, di) => day ? (
+              <div
+                key={day.date}
+                role="img"
+                aria-label={`${day.date}: ${day.earned_carrots} of ${day.total_carrots} carrots earned`}
+                tabIndex={0}
+                onMouseEnter={(e) => setTooltip({ day, x: e.clientX, y: e.clientY })}
+                onMouseLeave={() => setTooltip(null)}
+                onFocus={(e) => setTooltip({ day, x: e.currentTarget.getBoundingClientRect().right, y: e.currentTarget.getBoundingClientRect().top })}
+                onBlur={() => setTooltip(null)}
+                onTouchStart={(e) => { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); setTooltip({ day, x: r.right, y: r.top }); }}
+                onTouchEnd={() => setTooltip(null)}
+                style={{
+                  ...CELL_STYLE,
+                  background: heatColor(day.earned_carrots, day.total_carrots),
+                  cursor: "default",
+                  outline: "none",
+                }}
+              />
+            ) : (
+              <div key={`empty-${di}`} aria-hidden="true" style={CELL_STYLE} />
+            ))}
+          </div>
+        ))}
       </div>
 
       {/* Legend */}

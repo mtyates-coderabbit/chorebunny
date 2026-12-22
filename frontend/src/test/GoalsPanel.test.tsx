@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { GoalsPanel } from "@/components/GoalsPanel";
-import type { Goal } from "@/lib/types";
+import type { Goal, Settings } from "@/lib/types";
 
 vi.mock("@/lib/api", () => ({
   fetchGoals: vi.fn(),
@@ -11,6 +11,7 @@ vi.mock("@/lib/api", () => ({
   updateGoal: vi.fn(),
   deleteGoal: vi.fn(),
   completeGoal: vi.fn(),
+  fetchSettings: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -30,10 +31,46 @@ function renderPanel() {
   );
 }
 
+const SETTINGS: Settings = {
+  morning_cutoff_hour: 12, carrots_per_dollar: 10,
+  morning_reminder_time: null, evening_reminder_time: null,
+  morning_escalation_minutes: 0, evening_escalation_minutes: 0,
+};
+
 describe("GoalsPanel", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     vi.mocked(api.fetchGoals).mockResolvedValue([]);
+    vi.mocked(api.fetchSettings).mockResolvedValue(SETTINGS);
+  });
+
+  it("shows the target and progress as carrots using the carrots-per-dollar setting", async () => {
+    vi.mocked(api.fetchGoals).mockResolvedValue([goal()]);
+    renderPanel();
+    expect(await screen.findByText("= 450 🥕")).toBeInTheDocument();
+    expect(screen.getByText("124 of 450 🥕")).toBeInTheDocument();
+    expect(screen.getByText("$12.40 of $45.00")).toBeInTheDocument();
+  });
+
+  it("rounds a fractional carrot target up to the carrots still needed", async () => {
+    vi.mocked(api.fetchSettings).mockResolvedValue({ ...SETTINGS, carrots_per_dollar: 3 });
+    vi.mocked(api.fetchGoals).mockResolvedValue([goal({ target_dollars: 1.1, earned_dollars: 0, progress_percent: 0 })]);
+    renderPanel();
+    expect(await screen.findByText("= 4 🥕")).toBeInTheDocument();
+  });
+
+  it("does not round an exact carrot target up because of floating-point error", async () => {
+    vi.mocked(api.fetchGoals).mockResolvedValue([goal({ target_dollars: 1.1, earned_dollars: 0, progress_percent: 0 })]);
+    renderPanel();
+    expect(await screen.findByText("= 11 🥕")).toBeInTheDocument();
+  });
+
+  it("shows dollars only while settings are unavailable", async () => {
+    vi.mocked(api.fetchSettings).mockRejectedValue(new Error("offline"));
+    vi.mocked(api.fetchGoals).mockResolvedValue([goal()]);
+    renderPanel();
+    expect(await screen.findByText("$12.40 of $45.00")).toBeInTheDocument();
+    expect(screen.queryByText(/🥕/)).not.toBeInTheDocument();
   });
 
   it('shows "Set your first goal!" when there are none', async () => {
