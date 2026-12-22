@@ -132,6 +132,7 @@ export interface Reward {
   name: string;
   carrot_cost: number;
   is_active: boolean;
+  image_url: string | null;
   created_at: string;
 }
 
@@ -139,12 +140,22 @@ export interface RewardCreate {
   name: string;
   carrot_cost: number;
   is_active?: boolean;
+  image_url?: string | null;
 }
 
 export interface RewardUpdate {
   name?: string;
   carrot_cost?: number;
   is_active?: boolean;
+  image_url?: string | null;
+}
+
+/** Product fields extracted from an Amazon product link, with a suggested carrot cost at the current conversion rate. */
+export interface RewardImportResult {
+  name: string;
+  price: number;
+  image_url: string | null;
+  suggested_carrot_cost: number;
 }
 
 export type RedemptionStatus = "pending" | "approved" | "denied";

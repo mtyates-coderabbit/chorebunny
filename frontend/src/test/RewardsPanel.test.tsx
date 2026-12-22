@@ -15,8 +15,8 @@ vi.mock("@/lib/api", () => ({
 import * as api from "@/lib/api";
 
 const REWARDS: Reward[] = [
-  { id: 1, name: "Ice cream", carrot_cost: 50, is_active: true, created_at: "" },
-  { id: 2, name: "Screen time", carrot_cost: 20, is_active: true, created_at: "" },
+  { id: 1, name: "Ice cream", carrot_cost: 50, is_active: true, image_url: null, created_at: "" },
+  { id: 2, name: "Screen time", carrot_cost: 20, is_active: true, image_url: "https://images.example.com/screen.jpg", created_at: "" },
 ];
 
 const balance = (current_balance: number): ChildBalance => ({
@@ -101,5 +101,14 @@ describe("RewardsPanel", () => {
     vi.mocked(api.fetchRedemptions).mockResolvedValue([redemption({ status: "denied" })]);
     renderPanel();
     expect(await screen.findByText("Not this time: Ice cream")).toBeInTheDocument();
+  });
+
+  it("shows an image for a reward that has one, and none for a reward that doesn't", async () => {
+    vi.mocked(api.fetchBalance).mockResolvedValue(balance(60));
+    const { container } = renderPanel();
+    await screen.findByText("Ice cream");
+    const images = container.querySelectorAll("img");
+    expect(images).toHaveLength(1);
+    expect(images[0]).toHaveAttribute("src", "https://images.example.com/screen.jpg");
   });
 });
