@@ -259,3 +259,17 @@ class BonusChoreCompletion(Base):
     completed_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
     __table_args__ = (UniqueConstraint("bonus_chore_id", "child_id"),)
+
+
+class CarrotAdjustment(Base):
+    """A parent's manual change to a child's balance: positive adds earned carrots, negative deducts."""
+
+    __tablename__ = "carrot_adjustments"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    child_id: Mapped[int] = mapped_column(Integer, ForeignKey("children.id", ondelete="CASCADE"), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    reason: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (Index("ix_carrot_adjustments_child_created", "child_id", "created_at"),)

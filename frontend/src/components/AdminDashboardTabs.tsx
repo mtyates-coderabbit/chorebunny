@@ -5,6 +5,7 @@ import { AchievementCatalog } from "@/components/AchievementCatalog";
 import { AchievementHistory } from "@/components/AchievementHistory";
 import { ApprovalQueue } from "@/components/ApprovalQueue";
 import { BonusChoreManager } from "@/components/BonusChoreManager";
+import { CarrotBank } from "@/components/CarrotBank";
 import { ChildManager } from "@/components/ChildManager";
 import { RedemptionQueue } from "@/components/RedemptionQueue";
 import { RewardManager } from "@/components/RewardManager";
@@ -60,6 +61,7 @@ export function AdminDashboardTabs() {
 
       <div role="tabpanel" aria-label="Children" data-testid="panel-children" hidden={activeTab !== "children"}>
         <ChildManager />
+        <CarrotBank />
       </div>
       <div role="tabpanel" aria-label="Tasks & Routines" data-testid="panel-tasks" hidden={activeTab !== "tasks"}>
         <TaskManager />

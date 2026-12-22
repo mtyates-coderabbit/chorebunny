@@ -273,3 +273,12 @@ export interface BonusChoreToggleResult {
   action: "created" | "deleted";
   newly_unlocked: UnlockedAchievement[];
 }
+
+/** A parent's manual carrot adjustment: positive adds, negative deducts. */
+export interface CarrotAdjustment {
+  id: number;
+  child_id: number;
+  amount: number;
+  reason: string;
+  created_at: string;
+}

@@ -968,3 +968,46 @@ def reject_completion(db: Session, completion_id: int) -> str | None:
         return "not_pending"
     db.commit()
     return None
+
+
+def create_carrot_adjustment(
+    db: Session, child_id: int, data: schemas.CarrotAdjustmentCreate
+) -> models.CarrotAdjustment | str:
+    """Record an adjustment and apply it to the balance; positive amounts count as earned (and toward carrot achievements), negative ones may not take the balance below zero. Returns 'child_not_found' or 'insufficient_balance' on failure."""
+    if db.get(models.Child, child_id) is None:
+        return "child_not_found"
+    adjustment = models.CarrotAdjustment(child_id=child_id, amount=data.amount, reason=data.reason.strip())
+    try:
+        if data.amount > 0:
+            _credit_balance(db, child_id, data.amount)
+        else:
+            _ensure_balance(db, child_id)
+            debited = db.execute(
+                update(models.ChildBalance)
+                .where(models.ChildBalance.child_id == child_id, models.ChildBalance.current_balance >= -data.amount)
+                .values(current_balance=models.ChildBalance.current_balance + data.amount)
+            )
+            if debited.rowcount == 0:
+                db.rollback()
+                return "insufficient_balance"
+        db.add(adjustment)
+        if data.amount > 0:
+            achievements.evaluate_achievements(db, child_id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(adjustment)
+    return adjustment
+
+
+def get_carrot_adjustments(db: Session, child_id: int, limit: int) -> list[models.CarrotAdjustment] | None:
+    """Return a child's most recent adjustments, newest first; None if the child doesn't exist."""
+    if db.get(models.Child, child_id) is None:
+        return None
+    return list(db.scalars(
+        select(models.CarrotAdjustment)
+        .where(models.CarrotAdjustment.child_id == child_id)
+        .order_by(models.CarrotAdjustment.created_at.desc(), models.CarrotAdjustment.id.desc())
+        .limit(limit)
+    ))
