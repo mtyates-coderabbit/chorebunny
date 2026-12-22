@@ -282,3 +282,20 @@ export interface CarrotAdjustment {
   reason: string;
   created_at: string;
 }
+
+/** A recorded allowance payout; dollars are fixed at the conversion rate in effect when paid. */
+export interface Payout {
+  id: number;
+  child_id: number;
+  carrots: number;
+  dollars: number;
+  payout_date: string;
+  note: string | null;
+  created_at: string;
+}
+
+export interface PayoutHistory {
+  lifetime_carrots: number;
+  lifetime_dollars: number;
+  payouts: Payout[];
+}

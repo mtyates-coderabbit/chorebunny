@@ -273,3 +273,19 @@ class CarrotAdjustment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
     __table_args__ = (Index("ix_carrot_adjustments_child_created", "child_id", "created_at"),)
+
+
+class AllowancePayout(Base):
+    """A record of carrots cashed out for real money; cents is fixed at the conversion rate in effect when paid."""
+
+    __tablename__ = "allowance_payouts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    child_id: Mapped[int] = mapped_column(Integer, ForeignKey("children.id", ondelete="CASCADE"), nullable=False)
+    carrots: Mapped[int] = mapped_column(Integer, nullable=False)
+    cents: Mapped[int] = mapped_column(Integer, nullable=False)
+    payout_date: Mapped[date] = mapped_column(Date, nullable=False)
+    note: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (Index("ix_allowance_payouts_child_date", "child_id", "payout_date"),)

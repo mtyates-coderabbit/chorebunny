@@ -1011,3 +1011,67 @@ def get_carrot_adjustments(db: Session, child_id: int, limit: int) -> list[model
         .order_by(models.CarrotAdjustment.created_at.desc(), models.CarrotAdjustment.id.desc())
         .limit(limit)
     ))
+
+
+def _payout_schema(payout: models.AllowancePayout) -> schemas.Payout:
+    """Convert a stored payout to its API shape with dollars from cents."""
+    return schemas.Payout(
+        id=payout.id,
+        child_id=payout.child_id,
+        carrots=payout.carrots,
+        dollars=payout.cents / 100,
+        payout_date=payout.payout_date,
+        note=payout.note,
+        created_at=payout.created_at,
+    )
+
+
+def create_payout(db: Session, child_id: int, data: schemas.PayoutCreate) -> schemas.Payout | str:
+    """Cash out carrots at the current rate (rounded half-up to the cent), deducting them from the balance as redeemed; returns 'child_not_found' or 'insufficient_balance' on failure. Record-keeping only."""
+    if db.get(models.Child, child_id) is None:
+        return "child_not_found"
+    rate = get_settings(db).carrots_per_dollar
+    cents = (data.carrots * 200 + rate) // (2 * rate)
+    note = data.note.strip() if data.note and data.note.strip() else None
+    payout = models.AllowancePayout(
+        child_id=child_id, carrots=data.carrots, cents=cents, payout_date=data.payout_date, note=note
+    )
+    try:
+        _ensure_balance(db, child_id)
+        debited = db.execute(
+            update(models.ChildBalance)
+            .where(models.ChildBalance.child_id == child_id, models.ChildBalance.current_balance >= data.carrots)
+            .values(
+                current_balance=models.ChildBalance.current_balance - data.carrots,
+                lifetime_redeemed=models.ChildBalance.lifetime_redeemed + data.carrots,
+            )
+        )
+        if debited.rowcount == 0:
+            db.rollback()
+            return "insufficient_balance"
+        db.add(payout)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(payout)
+    return _payout_schema(payout)
+
+
+def get_payout_history(db: Session, child_id: int, limit: int) -> schemas.PayoutHistory | None:
+    """Return a child's most recent payouts and lifetime totals; None if the child doesn't exist."""
+    if db.get(models.Child, child_id) is None:
+        return None
+    carrots, cents = db.execute(
+        select(func.coalesce(func.sum(models.AllowancePayout.carrots), 0), func.coalesce(func.sum(models.AllowancePayout.cents), 0))
+        .where(models.AllowancePayout.child_id == child_id)
+    ).one()
+    payouts = db.scalars(
+        select(models.AllowancePayout)
+        .where(models.AllowancePayout.child_id == child_id)
+        .order_by(models.AllowancePayout.payout_date.desc(), models.AllowancePayout.id.desc())
+        .limit(limit)
+    )
+    return schemas.PayoutHistory(
+        lifetime_carrots=carrots, lifetime_dollars=cents / 100, payouts=[_payout_schema(p) for p in payouts]
+    )

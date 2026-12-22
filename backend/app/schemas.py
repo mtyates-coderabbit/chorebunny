@@ -513,3 +513,31 @@ class CarrotAdjustment(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class PayoutCreate(BaseModel):
+    """Carrots to cash out for a child, with an optional note and payout date (default today)."""
+
+    carrots: int = Field(ge=1)
+    note: str | None = Field(default=None, max_length=200)
+    payout_date: date = Field(default_factory=date.today)
+
+
+class Payout(BaseModel):
+    """A recorded allowance payout and its dollar value at the rate used."""
+
+    id: int
+    child_id: int
+    carrots: int
+    dollars: float
+    payout_date: date
+    note: str | None
+    created_at: datetime
+
+
+class PayoutHistory(BaseModel):
+    """A child's recent payouts, newest first, with lifetime totals across all payouts."""
+
+    lifetime_carrots: int
+    lifetime_dollars: float
+    payouts: list[Payout]

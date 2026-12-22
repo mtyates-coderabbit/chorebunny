@@ -140,6 +140,21 @@ describe("authorized API proxy", () => {
     expect(upstream).toHaveBeenCalled();
   });
 
+  it("forwards child payout reads and writes", async () => {
+    expect((await GET(request("/api/children/1/payouts?limit=1"))).status).toBe(200);
+    const response = await POST(request("/api/children/1/payouts", {
+      method: "POST", headers: { origin: "https://chores.example" }, body: '{"carrots":30,"note":null}',
+    }));
+    expect(response.status).toBe(200);
+    expect(String(upstream.mock.calls[0][0])).toBe("https://backend.example/api/children/1/payouts?limit=1");
+    expect(upstream.mock.calls[1][1]).toMatchObject({ method: "POST", body: '{"carrots":30,"note":null}' });
+  });
+
+  it.each(["/api/children/abc/payouts", "/api/children/1/payouts/2", "/api/children/payouts"])("rejects malformed payout paths: %s", async (path) => {
+    expect((await GET(request(path))).status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it("forwards child carrot adjustment reads and writes", async () => {
     expect((await GET(request("/api/children/1/adjustments?limit=5"))).status).toBe(200);
     const response = await POST(request("/api/children/1/adjustments", {
