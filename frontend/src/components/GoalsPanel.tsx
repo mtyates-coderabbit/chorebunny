@@ -2,15 +2,22 @@
 
 import { useState } from "react";
 import { useGoalMutations, useGoals } from "@/hooks/useGoals";
+import { useSettings } from "@/hooks/useSettings";
+
+function carrotsFor(dollars: number, carrotsPerDollar: number): number {
+  return Math.ceil(Math.round(dollars * carrotsPerDollar * 100) / 100);
+}
 
 interface Props {
   childId: number;
 }
 
-/** Child-facing list of savings goals with progress bars, an add-goal form, and a complete action once fully funded. */
+/** Child-facing list of savings goals with progress bars (in dollars and, once settings load, carrots), an add-goal form, and a complete action once fully funded. */
 export function GoalsPanel({ childId }: Props) {
   const { data: goals = [], isError } = useGoals(childId);
   const { create, complete, remove } = useGoalMutations(childId);
+  const { data: settings } = useSettings();
+  const carrotsPerDollar = settings?.carrots_per_dollar;
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
 
@@ -50,7 +57,14 @@ export function GoalsPanel({ childId }: Props) {
                 <p className={`font-bold ${isComplete ? "text-green-600 line-through" : "text-gray-800"}`}>
                   {goal.name}
                 </p>
-                <p className="text-sm text-gray-500">${goal.target_dollars.toFixed(2)}</p>
+                <p className="text-sm text-gray-500">
+                  ${goal.target_dollars.toFixed(2)}
+                  {carrotsPerDollar !== undefined && (
+                    <span className="ml-1.5 font-semibold text-orange-500">
+                      = {carrotsFor(goal.target_dollars, carrotsPerDollar)} 🥕
+                    </span>
+                  )}
+                </p>
               </div>
               <div className="mt-2 h-2 rounded-full bg-gray-100 overflow-hidden">
                 <div
@@ -59,9 +73,14 @@ export function GoalsPanel({ childId }: Props) {
                 />
               </div>
               <div className="flex items-center justify-between mt-1">
-                <p className="text-xs text-gray-400">
-                  ${goal.earned_dollars.toFixed(2)} of ${goal.target_dollars.toFixed(2)}
-                </p>
+                <div className="text-xs text-gray-400">
+                  <p>${goal.earned_dollars.toFixed(2)} of ${goal.target_dollars.toFixed(2)}</p>
+                  {carrotsPerDollar !== undefined && (
+                    <p>
+                      {Math.round(goal.earned_dollars * carrotsPerDollar)} of {carrotsFor(goal.target_dollars, carrotsPerDollar)} 🥕
+                    </p>
+                  )}
+                </div>
                 <div className="flex gap-2">
                   {!isComplete && goal.progress_percent >= 100 && (
                     <button

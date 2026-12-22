@@ -84,6 +84,7 @@ export function RoutineView({ routine }: Props) {
   const { data: balance } = useBalance(activeChildId ?? undefined);
   const { data: streak, isError: streakError } = useStreaks(routine, activeChildId ?? undefined);
 
+  const currentStreak = activeChildId !== null ? streak?.current_streak ?? 0 : 0;
   const completedIds = new Set(completions.map((c) => c.task_id));
   const completedCount = tasks.filter((t) => completedIds.has(t.id)).length;
   const totalCount = tasks.length;
@@ -155,13 +156,13 @@ export function RoutineView({ routine }: Props) {
         <h1 className="text-2xl font-extrabold text-gray-800 capitalize mt-3">
           {routine === "morning" ? "☀️" : "🌙"} {routine} routine
         </h1>
-        <div className="flex items-center justify-center gap-2 mt-0.5">
+        <div className="flex items-center justify-center gap-3 mt-1">
           <button
             onClick={() => router.push(`/${routine}?date=${offsetDate(date, -1)}`)}
-            className="text-orange-300 hover:text-orange-500 text-lg leading-none px-1"
+            className="flex items-center justify-center min-w-11 min-h-11 rounded-xl bg-white border border-orange-200 shadow-sm text-orange-500 hover:bg-orange-50 hover:text-orange-600 text-2xl font-bold leading-none"
             aria-label="Previous day"
           >
-            ‹
+            <span aria-hidden="true">‹</span>
           </button>
           <div className="flex flex-col items-center gap-1">
             <button
@@ -203,17 +204,19 @@ export function RoutineView({ routine }: Props) {
           <button
             onClick={() => router.push(`/${routine}?date=${offsetDate(date, 1)}`)}
             disabled={isToday}
-            className="text-orange-300 hover:text-orange-500 text-lg leading-none px-1 disabled:opacity-20 disabled:cursor-not-allowed"
+            className="flex items-center justify-center min-w-11 min-h-11 rounded-xl bg-white border border-orange-200 shadow-sm text-orange-500 hover:bg-orange-50 hover:text-orange-600 text-2xl font-bold leading-none disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white"
             aria-label="Next day"
           >
-            ›
+            <span aria-hidden="true">›</span>
           </button>
         </div>
         {children.length > 0 && (
           <p className="mt-1 text-sm font-semibold" style={{ color: "#F97316" }}>
             {activeChildId !== null && streakError
               ? "Streak unavailable"
-              : `🔥 ${activeChildId !== null ? streak?.current_streak ?? 0 : 0}-day streak`}
+              : currentStreak > 0
+                ? `🔥 ${currentStreak}-day streak`
+                : "🔥 Start a streak today!"}
           </p>
         )}
       </header>
