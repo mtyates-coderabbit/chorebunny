@@ -540,8 +540,8 @@ def _debit_balance(db: Session, child_id: int | None, carrot_value: int) -> None
 
 def toggle_completion(
     db: Session, task_id: int, completion_date: date, child_id: int | None = None
-) -> schemas.ToggleResult | None:
-    """Persist a toggle for the task/date and child (None selects no child), crediting or debiting that child's carrot balance; return deleted with no completion or created with the new or concurrently inserted completion, or None for a missing task or child; propagate IntegrityError when insertion fails with no matching completion and no missing task/child, and other database errors."""
+) -> schemas.ToggleResult | str | None:
+    """Persist a toggle for the task/date and child (None selects no child), crediting or debiting that child's carrot balance; return deleted with no completion or created with the new or concurrently inserted completion, None for a missing task or child, or 'not_scheduled' when completing a task on a weekday it isn't scheduled (undo is always allowed); propagate IntegrityError when insertion fails with no matching completion and no missing task/child, and other database errors."""
     task = db.get(models.Task, task_id)
     if task is None:
         return None
@@ -572,6 +572,8 @@ def toggle_completion(
             raise
         return schemas.ToggleResult(action="deleted", completion=None, newly_unlocked=newly_unlocked)
 
+    if not task.is_scheduled_on(completion_date):
+        return "not_scheduled"
     completion = models.TaskCompletion(
         task_id=task_id,
         completion_date=completion_date,
@@ -619,8 +621,9 @@ def toggle_completion(
 def get_range_summary(db: Session, start_date: date, end_date: date, child_id: int | None = None) -> schemas.RangeSummary:
     """Return daily carrot totals for the inclusive range, in date order.
 
-    Both routines use currently active tasks and their current carrot values,
-    including for past dates. Days with no completions earn zero. A reversed
+    Both routines use currently active tasks and their current carrot values
+    and schedules, including for past dates; a task only counts on its
+    scheduled weekdays. Days with no completions earn zero. A reversed
     range returns an empty days list. Optionally scoped to a single child;
     otherwise each task's total scales by the number of children it is
     visible to, plus one slot on dates that have an unassigned completion
@@ -628,12 +631,19 @@ def get_range_summary(db: Session, start_date: date, end_date: date, child_id: i
     propagate.
     """
     all_tasks = get_tasks(db, active_only=True, child_id=child_id)
+    tasks_by_id = {t.id: t for t in all_tasks}
     num_children = len(get_children(db)) if child_id is None else 0
-    base_total = sum(
-        t.carrot_value * ((len(t.assignments) or max(num_children, 1)) if child_id is None else 1)
-        for t in all_tasks
-    )
-    unassigned_total = sum(t.carrot_value for t in all_tasks) if num_children else 0
+    base_totals = [
+        sum(
+            t.carrot_value * ((len(t.assignments) or max(num_children, 1)) if child_id is None else 1)
+            for t in all_tasks if t.schedule_mask & (1 << weekday)
+        )
+        for weekday in range(7)
+    ]
+    unassigned_totals = [
+        sum(t.carrot_value for t in all_tasks if t.schedule_mask & (1 << weekday)) if num_children else 0
+        for weekday in range(7)
+    ]
 
     q = (
         select(models.TaskCompletion)
@@ -651,8 +661,8 @@ def get_range_summary(db: Session, start_date: date, end_date: date, child_id: i
     count_by_task: dict[int, int] = {}
     unassigned_dates: set[date] = set()
     for c in completions:
-        task = next((t for t in all_tasks if t.id == c.task_id), None)
-        if task:
+        task = tasks_by_id.get(c.task_id)
+        if task and task.is_scheduled_on(c.completion_date):
             earned_by_date[c.completion_date] = (
                 earned_by_date.get(c.completion_date, 0) + task.carrot_value
             )
@@ -665,10 +675,9 @@ def get_range_summary(db: Session, start_date: date, end_date: date, child_id: i
     days: list[schemas.DayCarrots] = []
     current = start_date
     while current <= end_date:
+        day_total = base_totals[current.weekday()]
         if child_id is None:
-            day_total = base_total + unassigned_total * int(current in unassigned_dates)
-        else:
-            day_total = base_total
+            day_total += unassigned_totals[current.weekday()] * int(current in unassigned_dates)
         days.append(schemas.DayCarrots(
             date=current,
             earned_carrots=earned_by_date.get(current, 0),
@@ -703,63 +712,50 @@ def get_streaks(
 ) -> schemas.StreakSummary:
     """Return current and longest consecutive-day completion streaks.
 
-    A day counts if at least one active task was completed that day.
-    Optionally scoped to a single routine; omitting routine spans both.
-    Optionally scoped to a single child; omitting child_id counts a day for
-    any child's completion. The current streak counts backward from today;
-    a gap yesterday breaks it.
+    A day counts if at least one active task was completed on one of its
+    scheduled weekdays. A day with nothing scheduled neither counts nor
+    breaks a streak. Optionally scoped to a single routine; omitting routine
+    spans both. Optionally scoped to a single child (only tasks visible to
+    them); omitting child_id counts a day for any child's completion. The
+    current streak counts backward from today; a missed scheduled day breaks it.
     """
     today = date.today()
+    masks = {t.id: t.schedule_mask for t in get_tasks(db, routine=routine, active_only=True, child_id=child_id)}
+    scheduled_weekdays = {weekday for weekday in range(7) if any(m & (1 << weekday) for m in masks.values())}
     q = (
-        select(models.TaskCompletion.completion_date)
-        .join(models.Task)
-        .where(models.Task.is_active == True)  # noqa: E712
+        select(models.TaskCompletion.completion_date, models.TaskCompletion.task_id)
+        .where(models.TaskCompletion.task_id.in_(masks))
         .where(models.TaskCompletion.completion_date <= today)
     )
-    if routine:
-        q = q.where(models.Task.routine == routine)
     if child_id is not None:
         q = q.where(models.TaskCompletion.child_id == child_id)
-    q = q.distinct().order_by(models.TaskCompletion.completion_date.desc())
-    dates: list[date] = list(db.scalars(q))
+    completed = {d for d, task_id in db.execute(q) if masks[task_id] & (1 << d.weekday())}
 
-    if not dates:
+    if not completed:
         return schemas.StreakSummary(current_streak=0, longest_streak=0, last_completion_date=None)
 
-    # Current streak: walk backward from today
+    earliest = min(completed)
     current = 0
     cursor = today
-    for d in dates:
-        if d == cursor:
+    while cursor >= earliest:
+        if cursor in completed:
             current += 1
-            cursor -= timedelta(days=1)
-        elif d < cursor:
+        elif cursor.weekday() in scheduled_weekdays:
             break
-
-    # Longest streak: scan all dates (already sorted desc → reverse for asc walk)
-    longest = 0
-    run = 1
-    asc = list(reversed(dates))
-    for i in range(1, len(asc)):
-        if asc[i] == asc[i - 1] + timedelta(days=1):
-            run += 1
-        else:
-            longest = max(longest, run)
-            run = 1
-    longest = max(longest, run)
+        cursor -= timedelta(days=1)
 
     return schemas.StreakSummary(
         current_streak=current,
-        longest_streak=longest,
-        last_completion_date=dates[0],
+        longest_streak=achievements.longest_run(sorted(completed), scheduled_weekdays),
+        last_completion_date=max(completed),
     )
 
 
 def get_daily_summary(
     db: Session, summary_date: date, child_id: int | None = None
 ) -> schemas.DailySummary:
-    """Return assignment-aware carrot totals, including an extra capacity slot for unassigned completions on the date."""
-    all_tasks = get_tasks(db, active_only=True, child_id=child_id)
+    """Return assignment-aware carrot totals for tasks scheduled on the date's weekday, including an extra capacity slot for unassigned completions."""
+    all_tasks = [t for t in get_tasks(db, active_only=True, child_id=child_id) if t.is_scheduled_on(summary_date)]
     q = (
         select(models.TaskCompletion)
         .join(models.Task)

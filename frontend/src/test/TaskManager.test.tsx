@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,8 +6,8 @@ import { TaskManager } from "@/components/TaskManager";
 import type { Task } from "@/lib/types";
 
 const tasks: Task[] = [
-  { id: 1, name: "Brush teeth", description: "Use toothpaste", routine: "morning", carrot_value: 1, estimated_minutes: 5, is_active: true, sort_order: 0, created_at: "", assigned_child_ids: [] },
-  { id: 2, name: "Make bed", description: null, routine: "morning", carrot_value: 1, estimated_minutes: null, is_active: false, sort_order: 0, created_at: "", assigned_child_ids: [] },
+  { id: 1, name: "Brush teeth", description: "Use toothpaste", routine: "morning", carrot_value: 1, estimated_minutes: 5, is_active: true, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6] },
+  { id: 2, name: "Make bed", description: null, routine: "morning", carrot_value: 1, estimated_minutes: null, is_active: false, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6] },
 ];
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -37,7 +37,7 @@ describe("TaskManager editing", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(fetchMock).toHaveBeenCalledWith("/api/tasks/1", expect.objectContaining({
       method: "PUT",
-      body: JSON.stringify({ name: "Brush teeth", description: null, routine: "morning", carrot_value: 1, estimated_minutes: 5 }),
+      body: JSON.stringify({ name: "Brush teeth", description: null, routine: "morning", carrot_value: 1, estimated_minutes: 5, active_days: [0, 1, 2, 3, 4, 5, 6] }),
     }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument());
   });
@@ -80,6 +80,52 @@ describe("TaskManager editing", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await userEvent.click(screen.getAllByRole("button", { name: "Edit" })[1]);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("TaskManager schedules", () => {
+  function dayGroup(index: number) {
+    return within(screen.getAllByRole("group", { name: "Days" })[index]);
+  }
+
+  it("creates a task on chosen days, using the Weekdays shortcut and individual toggles", async () => {
+    renderManager();
+    await screen.findByText("Brush teeth");
+    await userEvent.type(screen.getByPlaceholderText("Task name"), "Trash");
+    const days = dayGroup(0);
+    expect(days.getByRole("button", { name: "Every day" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(days.getByRole("button", { name: "Weekdays" }));
+    expect(days.getByRole("button", { name: "Saturday" })).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(days.getByRole("button", { name: "Monday" }));
+    await userEvent.click(days.getByRole("button", { name: "Sunday" }));
+    fetchMock.mockResolvedValueOnce(Response.json({ ...tasks[0], id: 3 }));
+    await userEvent.click(screen.getByRole("button", { name: "Add task" }));
+    const [, options] = fetchMock.mock.calls.find(([url, init]) => url === "/api/tasks" && init?.method === "POST")!;
+    expect(JSON.parse(options!.body as string)).toMatchObject({ name: "Trash", active_days: [1, 2, 3, 4, 6] });
+  });
+
+  it("keeps at least one day selected", async () => {
+    renderManager();
+    await screen.findByText("Brush teeth");
+    const days = dayGroup(0);
+    for (const label of ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]) {
+      await userEvent.click(days.getByRole("button", { name: label }));
+    }
+    await userEvent.click(days.getByRole("button", { name: "Sunday" }));
+    expect(days.getByRole("button", { name: "Sunday" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows a task's schedule and saves edited days with the Every day shortcut", async () => {
+    fetchMock.mockResolvedValue(Response.json([{ ...tasks[0], active_days: [0, 1, 2, 3, 4] }]));
+    renderManager();
+    expect(await screen.findByText(/Weekdays/, { selector: "p" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const editDays = dayGroup(1);
+    expect(editDays.getByRole("button", { name: "Weekdays" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(editDays.getByRole("button", { name: "Every day" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const [, options] = fetchMock.mock.calls.find(([url]) => url === "/api/tasks/1")!;
+    expect(JSON.parse(options!.body as string).active_days).toEqual([0, 1, 2, 3, 4, 5, 6]);
   });
 });
 

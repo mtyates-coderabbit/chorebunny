@@ -11,6 +11,8 @@ from app.push_transport import validate_push_endpoint
 
 
 ChildColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+Weekday = Annotated[int, Field(ge=0, le=6)]
+ActiveDays = Annotated[list[Weekday], Field(min_length=1)]
 
 
 class ChildCreate(BaseModel):
@@ -48,6 +50,7 @@ class TaskCreate(BaseModel):
     carrot_value: int = Field(default=1, ge=1, le=5)
     estimated_minutes: int | None = Field(default=None, ge=1, le=180)
     sort_order: int = 0
+    active_days: ActiveDays = Field(default_factory=lambda: list(range(7)))
 
 
 class TaskUpdate(BaseModel):
@@ -58,10 +61,13 @@ class TaskUpdate(BaseModel):
     estimated_minutes: int | None = Field(default=None, ge=1, le=180)
     is_active: bool | None = None
     sort_order: int | None = None
+    active_days: ActiveDays | None = None
 
-    @field_validator("name", "routine", "carrot_value", "is_active", "sort_order")
+    @field_validator("name", "routine", "carrot_value", "is_active", "sort_order", "active_days")
     @classmethod
-    def _reject_explicit_null(cls: type["TaskUpdate"], v: str | int | bool | None) -> str | int | bool:
+    def _reject_explicit_null(
+        cls: type["TaskUpdate"], v: str | int | bool | list[int] | None
+    ) -> str | int | bool | list[int]:
         """Reject an explicit null for fields that are non-nullable on the Task model; omitted fields are unaffected."""
         if v is None:
             raise ValueError("must not be null")
@@ -85,6 +91,7 @@ class Task(BaseModel):
     sort_order: int
     created_at: datetime
     assigned_child_ids: list[int] = []
+    active_days: list[int]
 
     model_config = ConfigDict(from_attributes=True)
 

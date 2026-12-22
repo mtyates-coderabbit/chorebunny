@@ -25,13 +25,15 @@ def list_completions(
 
 @router.post("/completions/toggle", response_model=schemas.ToggleResult)
 def toggle_completion(data: schemas.CompletionToggleRequest, db: Session = Depends(get_db)):
-    """Persist a task/date toggle and return its action and completion (None on deletion); omitted child_id selects no child; raise HTTPException(404) for a missing task or child and propagate unhandled database errors."""
+    """Persist a task/date toggle and return its action and completion (None on deletion); omitted child_id selects no child; raise HTTPException(404) for a missing task or child, 409 when completing a task on an unscheduled weekday, and propagate unhandled database errors."""
     result = crud.toggle_completion(
         db, task_id=data.task_id, completion_date=data.completion_date, child_id=data.child_id
     )
     if result is None:
         detail = "Task not found" if not crud.task_exists(db, data.task_id) else "Child not found"
         raise HTTPException(status_code=404, detail=detail)
+    if result == "not_scheduled":
+        raise HTTPException(status_code=409, detail="Task is not scheduled on this day")
     return result
 
 

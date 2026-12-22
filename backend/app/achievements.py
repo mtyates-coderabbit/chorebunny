@@ -22,11 +22,19 @@ def seed_achievements(db: Session) -> None:
     db.execute(insert(models.Achievement).values(list(DEFINITIONS)).on_conflict_do_nothing(index_elements=[models.Achievement.key]))
 
 
-def _longest_run(days: list[date]) -> int:
+def _follows(previous: date, day: date, scheduled_weekdays: set[int]) -> bool:
+    gap = (day - previous).days
+    return gap <= 7 and all(
+        (previous + timedelta(days=offset)).weekday() not in scheduled_weekdays for offset in range(1, gap)
+    )
+
+
+def longest_run(days: list[date], scheduled_weekdays: set[int]) -> int:
+    """Return the longest run in ascending days, where days with nothing scheduled neither extend nor break a run."""
     longest = current = 0
     previous = None
     for day in days:
-        current = current + 1 if previous is not None and day - previous == timedelta(days=1) else 1
+        current = current + 1 if previous is not None and _follows(previous, day, scheduled_weekdays) else 1
         longest = max(longest, current)
         previous = day
     return longest
@@ -49,21 +57,40 @@ def evaluate_achievements(db: Session, child_id: int, as_of: date | None = None)
         models.TaskChildAssignment.child_id == child_id,
     )
     eligible = (models.Task.is_active.is_(True), ~has_assignments | assigned)
-    totals = dict(db.execute(select(models.Task.routine, func.count()).where(*eligible).group_by(models.Task.routine)).all())
-    daily = db.execute(
-        select(models.TaskCompletion.completion_date, models.Task.routine, func.count())
+    tasks = {
+        task_id: (routine, mask)
+        for task_id, routine, mask in db.execute(
+            select(models.Task.id, models.Task.routine, models.Task.schedule_mask).where(*eligible)
+        )
+    }
+    totals: dict[int, dict[str, int]] = {weekday: {} for weekday in range(7)}
+    for routine, mask in tasks.values():
+        for weekday in range(7):
+            if mask & (1 << weekday):
+                totals[weekday][routine] = totals[weekday].get(routine, 0) + 1
+    scheduled_weekdays = {weekday for weekday, routines in totals.items() if routines}
+    completed = db.execute(
+        select(models.TaskCompletion.completion_date, models.TaskCompletion.task_id)
         .join(models.Task, models.Task.id == models.TaskCompletion.task_id)
         .where(models.TaskCompletion.child_id == child_id, models.TaskCompletion.completion_date <= as_of, *eligible)
-        .group_by(models.TaskCompletion.completion_date, models.Task.routine)
-        .order_by(models.TaskCompletion.completion_date)
     ).all()
     days: dict[date, dict[str, int]] = {}
-    for day, routine, count in daily:
-        days.setdefault(day, {})[routine] = count
+    for day, task_id in completed:
+        routine, mask = tasks[task_id]
+        if mask & (1 << day.weekday()):
+            counts = days.setdefault(day, {})
+            counts[routine] = counts.get(routine, 0) + 1
 
-    full_routine = any(any(total > 0 and counts.get(routine, 0) == total for routine, total in totals.items()) for counts in days.values())
-    full_days = [day for day, counts in days.items() if totals and all(counts.get(routine, 0) == total for routine, total in totals.items())]
-    perfect_days = full_days if totals.get("morning", 0) and totals.get("evening", 0) else []
+    full_routine = any(
+        any(counts.get(routine, 0) == total for routine, total in totals[day.weekday()].items())
+        for day, counts in days.items()
+    )
+    full_days = sorted(
+        day for day, counts in days.items()
+        if all(counts.get(routine, 0) == total for routine, total in totals[day.weekday()].items())
+    )
+    schedules_both = all(any(routine in routines for routines in totals.values()) for routine in ("morning", "evening"))
+    perfect_days = full_days if schedules_both else []
     chore_count = db.scalar(select(func.count()).select_from(models.TaskCompletion).where(
         models.TaskCompletion.child_id == child_id, models.TaskCompletion.completion_date <= as_of
     )) or 0
@@ -71,8 +98,8 @@ def evaluate_achievements(db: Session, child_id: int, as_of: date | None = None)
     values = {
         "chores": chore_count,
         "routine": int(full_routine),
-        "streak": _longest_run(full_days),
-        "perfect_week": _longest_run(perfect_days),
+        "streak": longest_run(full_days, scheduled_weekdays),
+        "perfect_week": longest_run(perfect_days, scheduled_weekdays),
         "carrots": balance.lifetime_earned if balance else 0,
     }
     qualified = [definition for definition in definitions if values.get(definition.criteria_type, 0) >= definition.threshold]

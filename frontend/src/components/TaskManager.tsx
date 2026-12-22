@@ -5,6 +5,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createTask, deleteTask, fetchChildren, fetchTasks, reorderTask, setTaskAssignments, updateTask } from "@/lib/api";
 import type { Child, Task } from "@/lib/types";
 
+const DAYS = [
+  { short: "M", label: "Monday" },
+  { short: "T", label: "Tuesday" },
+  { short: "W", label: "Wednesday" },
+  { short: "T", label: "Thursday" },
+  { short: "F", label: "Friday" },
+  { short: "S", label: "Saturday" },
+  { short: "S", label: "Sunday" },
+];
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+const WEEKDAYS = [0, 1, 2, 3, 4];
+
 interface EditState {
   id: number;
   name: string;
@@ -12,6 +24,57 @@ interface EditState {
   routine: "morning" | "evening";
   carrot_value: number;
   estimated_minutes: string;
+  active_days: number[];
+}
+
+function sameDays(a: number[], b: number[]): boolean {
+  return a.length === b.length && a.every((day, i) => day === b[i]);
+}
+
+function scheduleLabel(days: number[]): string {
+  if (sameDays(days, EVERY_DAY)) return "Every day";
+  if (sameDays(days, WEEKDAYS)) return "Weekdays";
+  if (sameDays(days, [5, 6])) return "Weekends";
+  return days.map((day) => DAYS[day].label.slice(0, 3)).join(", ");
+}
+
+function DayPicker({ days, onChange }: { days: number[]; onChange: (days: number[]) => void }) {
+  const toggle = (day: number) => {
+    const next = days.includes(day) ? days.filter((d) => d !== day) : [...days, day].sort((a, b) => a - b);
+    if (next.length > 0) onChange(next);
+  };
+  const shortcut = (label: string, value: number[]) => (
+    <button
+      type="button"
+      aria-pressed={sameDays(days, value)}
+      onClick={() => onChange(value)}
+      className={`text-xs px-2 py-1 rounded-xl border ${
+        sameDays(days, value) ? "bg-orange-100 border-orange-300 text-orange-700" : "bg-white border-gray-200 text-gray-500"
+      }`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div role="group" aria-label="Days" className="flex items-center gap-1 flex-wrap">
+      {DAYS.map(({ short, label }, day) => (
+        <button
+          key={label}
+          type="button"
+          aria-label={label}
+          aria-pressed={days.includes(day)}
+          onClick={() => toggle(day)}
+          className={`w-8 h-8 rounded-xl text-xs font-bold border ${
+            days.includes(day) ? "bg-orange-500 border-orange-500 text-white" : "bg-white border-gray-200 text-gray-400"
+          }`}
+        >
+          {short}
+        </button>
+      ))}
+      {shortcut("Every day", EVERY_DAY)}
+      {shortcut("Weekdays", WEEKDAYS)}
+    </div>
+  );
 }
 
 /** Manage task creation, inline editing, reorder, visibility, and deletion by routine. */
@@ -32,6 +95,7 @@ export function TaskManager() {
     routine: "morning" as "morning" | "evening",
     carrot_value: 1,
     estimated_minutes: "",
+    active_days: EVERY_DAY,
   });
   const [editing, setEditing] = useState<EditState | null>(null);
 
@@ -39,7 +103,7 @@ export function TaskManager() {
     mutationFn: createTask,
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tasks"] });
-      setForm({ name: "", description: "", routine: "morning", carrot_value: 1, estimated_minutes: "" });
+      setForm({ name: "", description: "", routine: "morning", carrot_value: 1, estimated_minutes: "", active_days: EVERY_DAY });
     },
   });
 
@@ -89,6 +153,7 @@ export function TaskManager() {
           routine: editing.routine,
           carrot_value: editing.carrot_value,
           estimated_minutes: editing.estimated_minutes ? Number(editing.estimated_minutes) : null,
+          active_days: editing.active_days,
         },
       },
       { onSuccess: () => setEditing(null) }
@@ -109,6 +174,7 @@ export function TaskManager() {
       routine: task.routine,
       carrot_value: task.carrot_value,
       estimated_minutes: task.estimated_minutes?.toString() ?? "",
+      active_days: task.active_days,
     });
   };
 
@@ -206,6 +272,7 @@ export function TaskManager() {
               />
             </div>
           </div>
+          <DayPicker days={editing.active_days} onChange={(active_days) => changeEdit({ active_days })} />
           {updateMutation.error && (
             <p role="alert" className="text-sm text-red-500">{updateMutation.error.message}</p>
           )}
@@ -260,6 +327,9 @@ export function TaskManager() {
           <p className="font-semibold text-gray-800 text-sm">{task.name}</p>
           {task.description && (
             <p className="text-xs text-gray-400 truncate">{task.description}</p>
+          )}
+          {!sameDays(task.active_days, EVERY_DAY) && (
+            <p className="text-xs text-sky-600">📅 {scheduleLabel(task.active_days)}</p>
           )}
           {children.length > 0 && (
             <div className="flex gap-1 flex-wrap mt-1">
@@ -381,6 +451,7 @@ export function TaskManager() {
             />
           </div>
         </div>
+        <DayPicker days={form.active_days} onChange={(active_days) => setForm({ ...form, active_days })} />
         <button
           type="submit"
           disabled={createMutation.isPending}

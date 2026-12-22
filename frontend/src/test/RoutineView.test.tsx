@@ -42,8 +42,8 @@ vi.mock("@/lib/api", () => ({
 import * as api from "@/lib/api";
 
 const MORNING_TASKS: Task[] = [
-  { id: 1, name: "Brush teeth", description: null, routine: "morning", carrot_value: 1, estimated_minutes: null, is_active: true, sort_order: 0, created_at: "", assigned_child_ids: [] },
-  { id: 2, name: "Make your bed", description: null, routine: "morning", carrot_value: 2, estimated_minutes: null, is_active: true, sort_order: 1, created_at: "", assigned_child_ids: [] },
+  { id: 1, name: "Brush teeth", description: null, routine: "morning", carrot_value: 1, estimated_minutes: null, is_active: true, sort_order: 0, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6] },
+  { id: 2, name: "Make your bed", description: null, routine: "morning", carrot_value: 2, estimated_minutes: null, is_active: true, sort_order: 1, created_at: "", assigned_child_ids: [], active_days: [0, 1, 2, 3, 4, 5, 6] },
 ];
 
 const CHILDREN: Child[] = [
@@ -234,6 +234,23 @@ describe("RoutineView", () => {
   it("renders the routine heading", async () => {
     render(<RoutineView routine="morning" />, { wrapper: wrapper() });
     await screen.findByText(/morning routine/i);
+  });
+
+  it("only shows tasks scheduled on the selected date's weekday", async () => {
+    navigation.searchParams = new URLSearchParams({ date: "2026-11-07" });
+    vi.mocked(api.fetchTasks).mockResolvedValue([MORNING_TASKS[0], { ...MORNING_TASKS[1], active_days: [0, 1, 2, 3, 4] }]);
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    await screen.findByText("Brush teeth");
+    expect(screen.queryByText("Make your bed")).not.toBeInTheDocument();
+    expect(screen.getByText(/0\/1 done/)).toBeInTheDocument();
+  });
+
+  it("explains when nothing is scheduled for the selected day", async () => {
+    navigation.searchParams = new URLSearchParams({ date: "2026-11-08" });
+    vi.mocked(api.fetchTasks).mockResolvedValue(MORNING_TASKS.map((task) => ({ ...task, active_days: [0, 1, 2, 3, 4] })));
+    render(<RoutineView routine="morning" />, { wrapper: wrapper() });
+    expect(await screen.findByText("Nothing scheduled for this day")).toBeInTheDocument();
+    expect(screen.queryByText("Brush teeth")).not.toBeInTheDocument();
   });
 
   it("renders all tasks fetched from the API", async () => {
