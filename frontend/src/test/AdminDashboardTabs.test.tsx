@@ -24,6 +24,8 @@ vi.mock("@/lib/api", () => ({
   approveRedemption: vi.fn(),
   denyRedemption: vi.fn(),
   fetchAchievements: vi.fn(),
+  fetchSettings: vi.fn(),
+  updateSettings: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -44,6 +46,14 @@ beforeEach(() => {
   vi.mocked(api.fetchRewards).mockResolvedValue([]);
   vi.mocked(api.fetchRedemptions).mockResolvedValue([]);
   vi.mocked(api.fetchAchievements).mockResolvedValue([]);
+  vi.mocked(api.fetchSettings).mockResolvedValue({
+    morning_cutoff_hour: 12,
+    carrots_per_dollar: 15,
+    morning_reminder_time: null,
+    evening_reminder_time: null,
+    morning_escalation_minutes: 15,
+    evening_escalation_minutes: 15,
+  });
 });
 
 describe("AdminDashboardTabs", () => {
@@ -102,6 +112,36 @@ describe("AdminDashboardTabs", () => {
     expect(tabs).not.toContain(document.activeElement);
     await user.tab({ shift: true });
     expect(tasks).toHaveFocus();
+  });
+
+  it("shows the routine reminders panel only in the Tasks & Routines section", async () => {
+    renderTabs();
+    const reminders = await screen.findByRole("heading", { name: "🔔 Routine reminders", hidden: true });
+
+    expect(screen.getByTestId("panel-tasks")).toContainElement(reminders);
+    expect(reminders).not.toBeVisible();
+
+    await userEvent.click(screen.getByRole("tab", { name: "⚙️ Tasks & Routines" }));
+    expect(reminders).toBeVisible();
+
+    for (const tab of ["🎁 Rewards", "🏆 Achievements", "👧 Children"]) {
+      await userEvent.click(screen.getByRole("tab", { name: tab }));
+      expect(reminders).not.toBeVisible();
+    }
+  });
+
+  it("preserves unsaved reminder input after switching tabs", async () => {
+    renderTabs();
+
+    await userEvent.click(screen.getByRole("tab", { name: "⚙️ Tasks & Routines" }));
+    const escalation = await screen.findByLabelText("Morning escalation window (minutes)");
+    await userEvent.clear(escalation);
+    expect(escalation).toHaveValue(null);
+
+    await userEvent.click(screen.getByRole("tab", { name: "👧 Children" }));
+    expect(api.updateSettings).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("tab", { name: "⚙️ Tasks & Routines" }));
+    expect(screen.getByLabelText("Morning escalation window (minutes)")).toHaveValue(null);
   });
 
   it("preserves in-progress form state in a tab after switching away and back", async () => {
