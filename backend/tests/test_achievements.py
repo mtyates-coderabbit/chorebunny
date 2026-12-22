@@ -5,7 +5,7 @@ from threading import Barrier
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -188,16 +188,32 @@ def test_definition_migration_upgrades_existing_achievement_database(tmp_path, m
     config = Config("alembic.ini")
     command.upgrade(config, "b8c9d0e1f2a3")
     engine = create_engine(url)
-    with Session(engine) as db:
-        child = crud.create_child(db, schemas.ChildCreate(name="Alice"))
-        task = crud.create_task(db, schemas.TaskCreate(name="Existing chore", routine="morning"))
-        if already_seeded:
+    # Raw SQL: the current ORM models describe the head schema, not this older revision.
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO children (id, name, created_at) VALUES (1, 'Alice', CURRENT_TIMESTAMP)"))
+        connection.execute(text(
+            "INSERT INTO tasks (id, name, routine, carrot_value, is_active, sort_order, created_at)"
+            " VALUES (1, 'Existing chore', 'morning', 1, 1, 0, CURRENT_TIMESTAMP)"
+        ))
+        connection.execute(
+            text("INSERT INTO task_completions (task_id, child_id, completion_date, completed_at) VALUES (1, 1, :day, CURRENT_TIMESTAMP)"),
+            {"day": date.today()},
+        )
+    if already_seeded:
+        with Session(engine) as db:
             achievements.seed_achievements(db)
             db.commit()
             badge = db.scalar(select(models.Achievement).where(models.Achievement.key == "first_chore"))
             badge.description = "Existing description"
+            db.execute(
+                models.ChildAchievement.__table__.insert().from_select(
+                    ["child_id", "achievement_id", "unlocked_at"],
+                    select(1, models.Achievement.id, func.current_timestamp()).where(
+                        models.Achievement.key.in_(["first_chore", "first_full_routine"])
+                    ),
+                )
+            )
             db.commit()
-        crud.toggle_completion(db, task.id, date.today(), child.id)
     command.upgrade(config, "head")
     with Session(engine) as db:
         assert len(db.scalars(select(models.Achievement)).all()) == 6

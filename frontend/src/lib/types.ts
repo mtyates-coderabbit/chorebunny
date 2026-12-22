@@ -9,6 +9,7 @@ export interface Task {
   sort_order: number;
   created_at: string;
   assigned_child_ids: number[];
+  active_days: number[];
 }
 
 export interface Child {
@@ -75,6 +76,7 @@ export interface TaskCreate {
   carrot_value: number;
   estimated_minutes?: number;
   sort_order?: number;
+  active_days?: number[];
 }
 
 export interface TaskUpdate {
@@ -85,6 +87,7 @@ export interface TaskUpdate {
   estimated_minutes?: number | null;
   is_active?: boolean;
   sort_order?: number;
+  active_days?: number[];
 }
 
 export interface TaskAssignmentUpdate {

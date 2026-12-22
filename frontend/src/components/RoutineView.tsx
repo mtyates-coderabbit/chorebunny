@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { formatLocalDate } from "@/lib/dates";
+import { formatLocalDate, weekdayOf } from "@/lib/dates";
 import Link from "next/link";
 import type { UnlockedAchievement } from "@/lib/types";
 import { useBalance } from "@/hooks/useBalance";
@@ -31,7 +31,7 @@ function offsetDate(dateStr: string, days: number): string {
 }
 
 /**
- * Show the selected routine's tasks and carrot progress for the selected date.
+ * Show the selected routine's tasks scheduled on the selected date's weekday, with carrot progress.
  * Defaults to today; date can be changed via ?date=YYYY-MM-DD in the URL.
  * Task clicks toggle completion; a successful final-task toggle triggers a
  * celebration at most once for the selected date until another date is celebrated.
@@ -66,7 +66,8 @@ export function RoutineView({ routine }: Props) {
   } = useChildren();
   const needsChildSelection = childrenLoaded && children.length > 0 && activeChildId === null;
   const canShowProgress = childrenLoaded && !needsChildSelection;
-  const { data: tasks = [], isLoading: tasksLoading } = useTasks(routine, activeChildId ?? undefined);
+  const { data: routineTasks = [], isLoading: tasksLoading } = useTasks(routine, activeChildId ?? undefined);
+  const tasks = routineTasks.filter((t) => t.active_days.includes(weekdayOf(date)));
   const { data: completions = [], isLoading: completionsLoading } = useCompletions(
     date,
     routine,
@@ -297,6 +298,11 @@ export function RoutineView({ routine }: Props) {
         ) : isLoading ? (
           <div className="text-center py-10 text-gray-400 text-lg font-semibold">
             Loading...
+          </div>
+        ) : tasks.length === 0 && routineTasks.length > 0 ? (
+          <div className="text-center py-10 text-gray-400">
+            <p className="text-3xl mb-2">🌤️</p>
+            <p className="font-semibold text-base">Nothing scheduled for this day</p>
           </div>
         ) : tasks.length === 0 ? (
           <div className="text-center py-10 text-gray-400">

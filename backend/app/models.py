@@ -5,6 +5,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
+ALL_DAYS_MASK = 0b1111111
+
 
 class Setting(Base):
     """A single application-wide key/value setting."""
@@ -164,6 +166,7 @@ class Task(Base):
     estimated_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    schedule_mask: Mapped[int] = mapped_column(Integer, nullable=False, default=ALL_DAYS_MASK, server_default="127")
     created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, default=datetime.utcnow)
 
     completions: Mapped[list["TaskCompletion"]] = relationship(
@@ -177,6 +180,19 @@ class Task(Base):
     def assigned_child_ids(self) -> list[int]:
         """Return IDs of children explicitly assigned to this task; empty means all children."""
         return [a.child_id for a in self.assignments]
+
+    @property
+    def active_days(self) -> list[int]:
+        """Return the scheduled weekdays in ascending order, using date.weekday() numbering (0 = Monday)."""
+        return [day for day in range(7) if self.schedule_mask & (1 << day)]
+
+    @active_days.setter
+    def active_days(self, days: list[int]) -> None:
+        self.schedule_mask = sum(1 << day for day in set(days))
+
+    def is_scheduled_on(self, day: date) -> bool:
+        """Return whether the task appears on the given date's weekday."""
+        return bool(self.schedule_mask & (1 << day.weekday()))
 
 
 class TaskCompletion(Base):

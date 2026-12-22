@@ -5,3 +5,8 @@ export function formatLocalDate(date: Date): string {
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 }
+
+/** Return the weekday of a YYYY-MM-DD date using the backend's numbering (0 = Monday … 6 = Sunday). */
+export function weekdayOf(date: string): number {
+  return (new Date(date + "T00:00:00").getDay() + 6) % 7;
+}

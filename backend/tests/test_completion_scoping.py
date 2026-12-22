@@ -77,9 +77,10 @@ def test_unique_race_returns_existing_completion(db, db_engine, morning_task, sc
 def test_unrelated_integrity_error_is_not_reported_as_created(db, morning_task):
     # A missing task_id/child_id is now rejected before the insert is attempted (see
     # test_missing_child_returns_404_without_inserting), so force a genuinely unrelated
-    # IntegrityError via a NOT NULL violation on completion_date instead.
+    # IntegrityError via a pending NOT NULL violation on the task, flushed with the insert.
+    morning_task.carrot_value = None
     with pytest.raises(IntegrityError):
-        crud.toggle_completion(db, morning_task.id, None)
+        crud.toggle_completion(db, morning_task.id, TODAY)
     assert db.scalars(select(TaskCompletion)).all() == []
 
 
