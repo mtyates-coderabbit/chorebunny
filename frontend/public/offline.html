@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#F97316">
+  <title>Offline · ChoreBunny</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #FFF8F0;
+      color: #3D2B1F;
+      font-family: Nunito, ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+      text-align: center;
+    }
+    main {
+      max-width: 22rem;
+      margin: 1.5rem;
+      padding: 2rem 1.5rem;
+      background: #fff;
+      border-radius: 1rem;
+      box-shadow: 0 4px 20px rgba(61, 43, 31, 0.08);
+    }
+    h1 { font-size: 1.4rem; margin: 1rem 0 0.5rem; }
+    p { color: #8A6A50; line-height: 1.5; margin: 0 0 1.5rem; }
+    button {
+      font: inherit;
+      font-weight: 700;
+      color: #fff;
+      background: #F97316;
+      border: 0;
+      border-radius: 0.75rem;
+      padding: 0.75rem 1.5rem;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <svg viewBox="0 0 28 32" width="72" height="82" aria-hidden="true">
+      <ellipse cx="10" cy="9" rx="5" ry="11" fill="#F8F0E8" stroke="#E8C9A0" stroke-width="1"/>
+      <ellipse cx="18" cy="9" rx="5" ry="11" fill="#F8F0E8" stroke="#E8C9A0" stroke-width="1"/>
+      <ellipse cx="10" cy="9.5" rx="2.8" ry="7.5" fill="#FFB3C1"/>
+      <ellipse cx="18" cy="9.5" rx="2.8" ry="7.5" fill="#FFB3C1"/>
+      <circle cx="14" cy="22" r="9.5" fill="#F8F0E8" stroke="#E8C9A0" stroke-width="1"/>
+      <circle cx="11" cy="21" r="2.2" fill="#fff" stroke="#E8C9A0" stroke-width="1"/>
+      <circle cx="17" cy="21" r="2.2" fill="#fff" stroke="#E8C9A0" stroke-width="1"/>
+      <circle cx="11" cy="21.4" r="1" fill="#3D2B1F"/>
+      <circle cx="17" cy="21.4" r="1" fill="#3D2B1F"/>
+      <path d="M11.5,24.5 L14,26.5 L16.5,24.5 Z" fill="#F4A0B0"/>
+    </svg>
+    <h1>You're offline</h1>
+    <p>Your chores will be here when you're back online.</p>
+    <button type="button" onclick="location.reload()">Try again</button>
+  </main>
+  <script>
+    window.addEventListener("online", function () { location.reload(); });
+  </script>
+</body>
+</html>
